@@ -4,6 +4,7 @@ import time
 import json
 import os
 import mimetypes
+import logging
 from pathlib import Path
 from contextlib import asynccontextmanager
 
@@ -17,7 +18,7 @@ try:
     from .detective import CASE, ANSWERS, EXPLANATION
     from . import quiz as quiz_game
     from . import writing_game
-    from . import party, codenames, tabletop, accounts, admin, sandbox, colonist
+    from . import party, codenames, tabletop, accounts, admin, sandbox, colonist, monopoly
 except ImportError:
     from detective import CASE, ANSWERS, EXPLANATION
     import quiz as quiz_game
@@ -29,6 +30,7 @@ except ImportError:
     import admin
     import sandbox
     import colonist
+    import monopoly
 
 rooms = {}
 lock = asyncio.Lock()
@@ -88,10 +90,13 @@ async def persist_rooms(request: Request, call_next):
         finally:
             sandbox.active_room.reset(marker)
     response = await call_next(request)
+    if request.url.path == '/api/monopoly/profile':
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
     if request.url.path.startswith(('/api/account/', '/api/admin/')):
         response.headers['Cache-Control'] = 'private, no-store'
         return response
-    should_save = request.url.path != '/api/state' or getattr(request.state, 'colonist_moved', False)
+    should_save = request.url.path != '/api/state' or getattr(request.state, 'colonist_moved', False) or getattr(request.state, 'monopoly_moved', False)
     if request.method == 'POST' and request.url.path.startswith('/api/') and should_save:
         try:
             ROOMS_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -114,16 +119,26 @@ for mode in ('boss','domination'):GAME_MODES[mode]={'party':False,'standalone':T
 
 GAME_MODES['codenames'] = {'party': False, 'standalone': True}
 GAME_MODES['colonist'] = {'party': False, 'standalone': True}
+GAME_MODES['monopoly'] = {'party': False, 'standalone': True}
+
+class MonopolySettings(BaseModel):
+    title: str = Field(min_length=1, max_length=42)
+    seats: int = Field(ge=2, le=4)
+    public: bool = False
+    seconds: Literal[30, 60, 90] = 60
+    rules: Literal['classic', 'fast'] = 'classic'
 
 class Create(BaseModel):
     client_id: str | None = Field(default=None, min_length=20, max_length=128)
     name: str = Field(max_length=20)
     game_id: str | None = Field(default=None, max_length=20)
+    monopoly: MonopolySettings | None = None
 
 class Join(BaseModel):
     client_id: str | None = Field(default=None, min_length=20, max_length=128)
     code: str = Field(max_length=4)
     name: str = Field(max_length=20)
+    game_id: Literal['monopoly'] | None = None
 
 class GameState(BaseModel):
     game_id: str = Field(pattern='^(quiz|croc|truth|who|finish|twotruths|screenwriter|emoji|truefalse|words|cinema|filmguess|carquiz)$')
@@ -268,6 +283,8 @@ def new_room(token, name, game_id, client_id=None, avatar=None):
         codenames.setup(room)
     if game_id == 'colonist':
         colonist.setup(room)
+    if game_id == 'monopoly':
+        monopoly.setup(room)
     return room
 
 
@@ -279,6 +296,11 @@ async def create(body: Create, request: Request):
         raise HTTPException(400, 'Игра недоступна')
     if not name:
         raise HTTPException(400, 'Введите имя ведущего')
+    settings = body.monopoly.model_dump() if body.monopoly else None
+    if settings:
+        settings['title'] = settings['title'].strip()
+        if not settings['title']:
+            raise HTTPException(400, 'Введите название партии')
     async with lock:
         prune()
         existing = existing_client(body.client_id)
@@ -292,6 +314,10 @@ async def create(body: Create, request: Request):
                 break
         token = secrets.token_urlsafe(32)
         rooms[code] = new_room(token, name, body.game_id, body.client_id, profile['avatar'] if profile else None)
+        if body.game_id == 'monopoly':
+            if settings:
+                rooms[code]['monopoly']['settings'].update(settings)
+            rooms[code]['host_account_id'] = request.state.account_id if profile else None
         return {'code': code, 'token': token, 'host': True, 'name': name}
 
 @app.post('/api/join')
@@ -300,6 +326,8 @@ async def join(body: Join, request: Request):
     async with lock:
         prune()
         room = get_room(body.code)
+        if body.game_id and room.get('selected_game') != body.game_id:
+            raise HTTPException(409, 'По этому коду открыта другая игра.')
         existing = existing_client(body.client_id)
         if existing:
             if existing['code'] != body.code.upper():
@@ -317,9 +345,18 @@ async def join(body: Join, request: Request):
         island = room.get('colonist')
         if island and (island['phase'] != 'lobby' or len(room['players']) + island['bots'] >= 3):
             raise HTTPException(409, 'Партия уже началась или все места заняты. Попроси ведущего освободить место до старта.')
+        city = room.get('monopoly')
+        account = request.state.account_id if profile else None
+        if city:
+            if city['phase'] != 'lobby' or 1 + len(room['players']) + city['bots'] >= city['settings']['seats']:
+                raise HTTPException(409, 'Партия уже началась или все места заняты.')
+            if account is not None and any(member[3] == account for member in monopoly.humans(room)):
+                raise HTTPException(409, 'Этот аккаунт уже в партии. Вернись с устройства, на котором вошёл.')
         token = secrets.token_urlsafe(32)
         room['players'][token] = {'name': name, 'client_id': body.client_id, 'seen': time.monotonic()}
         room['players'][token]['avatar'] = profile['avatar'] if profile else None
+        if city:
+            room['players'][token]['account_id'] = account
         room['updated'] = time.monotonic()
         return {'code': body.code.upper(), 'token': token, 'host': False}
 
@@ -337,10 +374,138 @@ async def state(body: Credentials, request: Request):
         if (island := room.get('colonist')):
             request.state.colonist_moved = colonist.bot_step(island, paced=True)
             result.update(colonist=colonist.view(room, body.token), active_game='colonist')
+        if (city := room.get('monopoly')):
+            if test is None:
+                moved = monopoly.tick(city, time.time())
+                if moved:
+                    city['rev'] += 1
+                request.state.monopoly_moved = monopoly.bot_step(city, paced=True) or moved
+                if await save_monopoly_result(city, request):
+                    request.state.monopoly_moved = True
+            result.update(monopoly=monopoly.view(room, body.token), active_game='monopoly')
         if test is not None:
             result['sandbox_participants'] = test.participants()
             result['video'] = None
         return result
+
+
+async def save_monopoly_result(game, request):
+    if game['phase'] != 'finished' or game.get('stats_saved'):
+        return False
+    db = getattr(request.app.state, 'account_db', None)
+    if db is None:
+        return False
+    from asyncpg import PostgresError
+
+    rows = []
+    for seat, player in enumerate(game['players']):
+        if player['account'] is None:
+            continue
+        won = seat in game['winners'] and not player['resigned']
+        outcome = ('win' if len(game['winners']) == 1 else 'draw') if won else 'loss'
+        rows.append(dict(account_id=player['account'], outcome=outcome, capital=monopoly.net_worth(game, seat)))
+    try:
+        if rows:
+            await db.execute('''
+                INSERT INTO monopoly_results (match_id, account_id, room_title, rules, outcome, capital, finished_at)
+                SELECT $1, result.account_id, $2, $3, result.outcome, result.capital, to_timestamp($4)
+                FROM jsonb_to_recordset($5::jsonb) AS result(account_id bigint, outcome text, capital integer)
+                JOIN accounts ON accounts.id = result.account_id
+                ON CONFLICT (match_id, account_id) DO NOTHING
+            ''', game['id'], game['settings']['title'], game['settings']['rules'], game['finished_at'], json.dumps(rows))
+    except (PostgresError, OSError, TimeoutError):
+        logging.getLogger(__name__).warning('Monopoly stats pending for match %s', game['id'], exc_info=True)
+        return False
+    game['stats_saved'] = True
+    return True
+
+
+@app.get('/api/monopoly/rooms')
+async def monopoly_rooms():
+    async with lock:
+        prune()
+        waiting = []
+        for code, room in rooms.items():
+            game = room.get('monopoly')
+            if game and game['phase'] == 'lobby' and game['settings']['public']:
+                occupied = 1 + len(room['players']) + game['bots']
+                waiting.append(dict(code=code, occupied=occupied, free=game['settings']['seats'] - occupied,
+                                    **game['settings']))
+        return JSONResponse(waiting[:100], headers={'Cache-Control': 'no-store'})
+
+
+@app.get('/api/monopoly/profile')
+async def monopoly_profile(request: Request):
+    profile = await accounts.current_profile(request)
+    if profile is None:
+        raise HTTPException(401, 'Войди в аккаунт KABAN GAMES.')
+    db = request.app.state.account_db
+    async with db.acquire() as connection:
+        totals = await connection.fetchrow('''
+            SELECT count(*) AS matches, count(*) FILTER (WHERE outcome = 'win') AS wins,
+                   count(*) FILTER (WHERE outcome = 'loss') AS losses, count(*) FILTER (WHERE outcome = 'draw') AS draws
+            FROM monopoly_results WHERE account_id = $1
+        ''', request.state.account_id)
+        history = await connection.fetch('''
+            SELECT match_id, room_title, rules, outcome, capital, finished_at
+            FROM monopoly_results WHERE account_id = $1 ORDER BY finished_at DESC, match_id DESC LIMIT 25
+        ''', request.state.account_id)
+    xp = 10 * totals['matches'] + 10 * totals['wins'] + 5 * totals['draws']
+    return dict(profile=profile, stats=dict(totals), history=[dict(row) for row in history],
+                progress=dict(level=1 + xp // 100, xp=xp))
+
+
+class MonopolyAction(Credentials):
+    match_id: str = Field(max_length=40)
+    rev: int = Field(ge=0)
+    action: Literal['add_bot', 'remove_bot', 'start', 'roll', 'bail', 'release', 'buy', 'auction', 'bid', 'pass', 'end',
+                    'upgrade', 'sell', 'pay', 'bankrupt', 'offer', 'accept', 'decline', 'cancel', 'chat']
+    tile: str | None = Field(default=None, max_length=2)
+    take_tile: str | None = Field(default=None, max_length=2)
+    target: int | None = Field(default=None, ge=0, le=3)
+    price: int | None = Field(default=None, ge=0, le=100_000)
+    text: str = Field(default='', max_length=300)
+
+
+@app.post('/api/monopoly/action')
+async def monopoly_action(body: MonopolyAction, request: Request):
+    async with lock:
+        room = get_room(body.code)
+        host = authenticate(room, body.token)
+        require_game(room, 'monopoly')
+        game = room['monopoly']
+        now = time.time()
+        test = sandbox.active_room.get()
+        if test is None and monopoly.tick(game, now):
+            game['rev'] += 1
+        if body.match_id != game['id'] or (body.action != 'chat' and body.rev != game['rev']):
+            raise HTTPException(409, 'Положение в партии изменилось. Повтори действие.')
+        try:
+            if body.action == 'chat':
+                message = body.text.strip()
+                monopoly.require(message, 'Введи сообщение.')
+                name = room['host_name'] if host else room['players'][body.token]['name']
+                game['chat'] = [*game['chat'][-79:], dict(id=secrets.token_hex(6), name=name, text=message)]
+            else:
+                if body.action in ('add_bot', 'remove_bot', 'start'):
+                    monopoly.require(host and game['phase'] == 'lobby', 'Настройки меняет ведущий до старта.')
+                    if body.action == 'add_bot':
+                        monopoly.require(1 + len(room['players']) + game['bots'] < game['settings']['seats'], 'Все места заняты.')
+                        game['bots'] += 1
+                    elif body.action == 'remove_bot':
+                        monopoly.require(game['bots'] > 0, 'В комнате нет ботов.')
+                        game['bots'] -= 1
+                    else:
+                        monopoly.start(room, now)
+                else:
+                    monopoly.move(game, monopoly.seat_for(game, body.token), body.model_dump(), now)
+                game['rev'] += 1
+                game['next_bot'] = now + .8
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+        if test is None:
+            await save_monopoly_result(game, request)
+        return {'monopoly': monopoly.view(room, body.token)}
 
 
 class ColonistAction(Credentials):
@@ -421,6 +586,8 @@ async def manage_player(body: ManagePlayer):
         player = room['players'].pop(target)
         if body.action == 'kick':
             colonist.replace_player(room.get('colonist'), target)
+            if room.get('monopoly'):
+                monopoly.leave(room['monopoly'], target)
         if room.get('codenames', {}).get('phase') == 'setup': room['codenames']['seats'].pop(target, None)
         if body.action=='kick' and room.get('tabletop', {}).get('phase') == 'setup': room['tabletop']['members'].pop(target,None)
         room['ready'].pop(target, None)
@@ -428,6 +595,9 @@ async def manage_player(body: ManagePlayer):
             old_token, old_name = room['host'], room['host_name']
             room['players'][old_token] = {'name': old_name, 'seen': time.monotonic(), 'public_id': secrets.token_urlsafe(12), 'camera_id': room.get('host_camera_id', secrets.token_hex(12)), 'client_id': room.get('host_client')}
             room['players'][old_token]['avatar'] = room.get('host_avatar')
+            if room.get('monopoly'):
+                room['players'][old_token]['account_id'] = room.get('host_account_id')
+                room['host_account_id'] = player.get('account_id')
             room['host_avatar'] = player.get('avatar')
             room['host_camera_id'] = player.get('camera_id', secrets.token_hex(12))
             room['host'], room['host_name'] = target, player['name']
@@ -883,12 +1053,16 @@ async def create_sandbox(body: SandboxCreate, request: Request, profile: admin.A
         raise HTTPException(404, 'Режим не найден.')
     if body.game == 'colonist' and body.bots > 3:
         raise HTTPException(400, 'В Колонисте можно добавить до трёх ботов.')
+    if body.game == 'monopoly' and body.bots > 3:
+        raise HTTPException(400, 'В Монополии можно добавить до трёх ботов.')
     if body.game == 'boss' and body.bots + 1 not in tabletop.BOSS_PLAYER_COUNTS:
         raise HTTPException(400, 'Для тестовой партии нужно 9, 13 или 17 ботов.')
     if body.game != 'boss' and body.bots > 12:
         raise HTTPException(422, 'Для этой игры можно добавить до 12 ботов.')
     async with lock:
         room = new_room(secrets.token_urlsafe(32), profile['nickname'], body.game, avatar=profile['avatar'])
+        if body.game == 'monopoly':
+            room['monopoly']['settings']['seats'] = body.bots + 1
         return sandbox.create(request.state.account_id, body.game, body.bots, room).summary()
 
 
@@ -920,11 +1094,29 @@ async def close_sandbox(test_id: str, request: Request, profile: admin.Admin):
 
 
 @app.post('/api/leave')
-async def leave(body: Credentials):
+async def leave(body: Credentials, request: Request):
     async with lock:
         prune()
         room = get_room(body.code)
-        if authenticate(room, body.token):
+        host = authenticate(room, body.token)
+        city = room.get('monopoly')
+        if city and sandbox.active_room.get() is None:
+            monopoly.leave(city, body.token)
+            if host and city['phase'] != 'lobby' and room['players']:
+                token, guest = next(iter(room['players'].items()))
+                del room['players'][token]
+                room.update(host=token, host_name=guest['name'], host_client=guest.get('client_id'),
+                            host_avatar=guest.get('avatar'), host_account_id=guest.get('account_id'),
+                            host_camera_id=guest.get('camera_id', secrets.token_hex(12)))
+                room['ready'].pop(token, None)
+                return {'ok': True}
+            if host and city['phase'] != 'lobby':
+                if city['phase'] != 'finished':
+                    monopoly.finish(city)
+                await save_monopoly_result(city, request)
+                if getattr(request.app.state, 'account_db', None) and not city.get('stats_saved'):
+                    raise HTTPException(503, 'Результат сохраняется. Попробуй выйти ещё раз.')
+        if host:
             test = sandbox.active_room.get()
             del (rooms if test is None else test.rooms)[body.code.upper()]
         else:
@@ -957,6 +1149,8 @@ if static.is_dir():
     @app.get('/account/login')
     @app.get('/account/register')
     @app.get('/profile')
+    @app.get('/monopoly')
+    @app.get('/monopoly/profile')
     @app.get('/admin')
     @app.get('/test-room/{test_id}')
     @app.get('/test-room/{test_id}/{test_path:path}')

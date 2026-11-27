@@ -3,9 +3,9 @@ import time
 from types import SimpleNamespace
 
 try:
-    from . import codenames, colonist, party, quiz, spy_game, tabletop, writing_game
+    from . import codenames, colonist, monopoly, party, quiz, spy_game, tabletop, writing_game
 except ImportError:
-    import codenames, colonist, party, quiz, spy_game, tabletop, writing_game
+    import codenames, colonist, monopoly, party, quiz, spy_game, tabletop, writing_game
 
 
 def check(condition, message):
@@ -19,6 +19,22 @@ def test_room(count):
         'host_name': 'Тестовый ведущий',
         'players': {f'bot{i}': {'name': f'Бот {i}'} for i in range(1, count)},
     }
+
+
+def monopoly_check():
+    room = test_room(1)
+    monopoly.setup(room, {'seats': 4, 'rules': 'fast'})
+    game = room['monopoly']
+    game['bots'] = 3
+    monopoly.start(room, time.time())
+    for _ in range(1600):
+        if game['phase'] == 'finished':
+            check(bool(game['winners']), 'Победитель не определён.')
+            return 'Четыре места · покупка, аукционы и итог партии'
+        now = time.time()
+        if not monopoly.bot_step(game, {0, 1, 2, 3}):
+            monopoly.tick(game, max(now, game['deadline']))
+    raise ValueError('Партия не завершилась.')
 
 
 def quiz_check(mode):
@@ -187,6 +203,8 @@ def tabletop_check(mode):
 def simulate(mode, detective_check):
     if mode == 'colonist':
         return colonist.check()
+    if mode == 'monopoly':
+        return monopoly_check()
     if mode == 'detective':
         return detective_check()
     if mode == 'codenames':

@@ -50,6 +50,17 @@ CREATE TABLE IF NOT EXISTS account_identities (
     PRIMARY KEY (provider, subject),
     UNIQUE (account_id, provider)
 );
+CREATE TABLE IF NOT EXISTS monopoly_results (
+    match_id text NOT NULL,
+    account_id bigint NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    room_title text NOT NULL,
+    rules text NOT NULL CHECK (rules IN ('classic', 'fast')),
+    outcome text NOT NULL CHECK (outcome IN ('win', 'loss', 'draw')),
+    capital integer NOT NULL,
+    finished_at timestamptz NOT NULL,
+    PRIMARY KEY (match_id, account_id)
+);
+CREATE INDEX IF NOT EXISTS monopoly_results_history ON monopoly_results(account_id, finished_at DESC);
 '''
 
 

@@ -74,7 +74,7 @@ function TesterAccess() {
 }
 
 const BOSS_BOT_COUNTS = [9, 13, 17]
-const DEFAULT_BOTS = {colonist: 2, boss: BOSS_BOT_COUNTS[0], codenames: 5, domination: 2, spy: 3}
+const DEFAULT_BOTS = {colonist: 2, monopoly: 3, boss: BOSS_BOT_COUNTS[0], codenames: 5, domination: 2, spy: 3}
 
 function LiveTestRooms({games, gameNames}) {
   const [game, setGame] = useState(games.includes('quiz') ? 'quiz' : games[0])
@@ -134,7 +134,7 @@ function LiveTestRooms({games, gameNames}) {
           ? <select value={bots} disabled={busy} onChange={event => setBots(Number(event.target.value))}>
             {BOSS_BOT_COUNTS.map(count => <option key={count} value={count}>{count} ботов · {count + 1} игроков</option>)}
           </select>
-          : <input type="number" min="1" max={game === 'colonist' ? 3 : 12} required value={bots} disabled={busy} onChange={event => setBots(event.target.value)}/>}
+          : <input type="number" min="1" max={['colonist','monopoly'].includes(game) ? 3 : 12} required value={bots} disabled={busy} onChange={event => setBots(event.target.value)}/>}
       </label>
       <button className="button" disabled={busy}>{busy ? 'Подождите…' : 'Открыть тестовое лобби ↗'}</button>
     </form>
