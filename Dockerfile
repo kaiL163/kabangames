@@ -10,10 +10,13 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-COPY backend/car_puzzles.json backend/party_prompts.json backend/tabletop.py backend/main.py backend/detective.py backend/quiz.py backend/quiz_bank.json backend/car_brands.json backend/writing_game.py backend/party.py backend/spy_game.py backend/reaction.py backend/codenames.py backend/codenames_words.txt backend/codenames_extra.txt backend/codenames_themes.json ./
-COPY --from=frontend /build/dist ./static
-COPY backend/accounts.py backend/admin.py backend/game_checks.py backend/sandbox.py backend/colonist.py backend/monopoly.py ./
 RUN useradd --create-home appuser && mkdir -p /data && chown appuser:appuser /data
+# The whole backend folder is copied, so new modules no longer need to be listed here.
+# backend/static is excluded in .dockerignore; the fresh frontend build replaces it.
+COPY backend/ ./
+COPY --from=frontend /build/dist ./static
 USER appuser
 EXPOSE 8000
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
+  CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/api/health' % os.getenv('PORT', '8000'), timeout=2)"
 CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]

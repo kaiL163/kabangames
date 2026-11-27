@@ -6,7 +6,7 @@ import os
 import mimetypes
 import logging
 from pathlib import Path
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -38,6 +38,40 @@ ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ"
 ROOM_LIFETIME = 6 * 60 * 60
 PLAYER_TIMEOUT = 10 * 60
 ROOMS_FILE = Path(os.getenv('ROOMS_FILE', '/data/rooms.json'))
+SAVE_INTERVAL = 2
+rooms_dirty = False
+logger = logging.getLogger(__name__)
+
+
+def mark_dirty():
+    global rooms_dirty
+    rooms_dirty = True
+
+
+def write_rooms(text):
+    ROOMS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temporary = ROOMS_FILE.with_suffix('.' + secrets.token_hex(6) + '.tmp')
+    temporary.write_text(text, encoding='utf-8')
+    temporary.replace(ROOMS_FILE)
+
+
+async def save_rooms():
+    global rooms_dirty
+    # Clear the flag before the snapshot so changes made while the file is written trigger the next save.
+    rooms_dirty = False
+    text = json.dumps({code: {**room, 'saved_at': time.time()} for code, room in rooms.items()}, ensure_ascii=False)
+    try:
+        await asyncio.to_thread(write_rooms, text)
+    except OSError:
+        rooms_dirty = True
+        logger.warning('Could not save rooms to %s', ROOMS_FILE, exc_info=True)
+
+
+async def autosave():
+    while True:
+        await asyncio.sleep(SAVE_INTERVAL)
+        if rooms_dirty:
+            await save_rooms()
 
 async def load_rooms():
     try:
@@ -62,8 +96,16 @@ async def load_rooms():
 @asynccontextmanager
 async def lifespan(app):
     await load_rooms()
-    async with accounts.storage(app):
-        yield
+    saver = asyncio.create_task(autosave())
+    try:
+        async with accounts.storage(app):
+            yield
+    finally:
+        saver.cancel()
+        with suppress(asyncio.CancelledError):
+            await saver
+        if rooms_dirty:
+            await save_rooms()
 
 
 app = FastAPI(title="Kaban Games", lifespan=lifespan)
@@ -100,14 +142,7 @@ async def persist_rooms(request: Request, call_next):
         return response
     should_save = request.url.path != '/api/state' or getattr(request.state, 'colonist_moved', False) or getattr(request.state, 'monopoly_moved', False)
     if request.method == 'POST' and request.url.path.startswith('/api/') and should_save:
-        try:
-            ROOMS_FILE.parent.mkdir(parents=True, exist_ok=True)
-            snapshot = {code: {**room, 'saved_at': time.time()} for code, room in rooms.items()}
-            temporary = ROOMS_FILE.with_suffix('.' + secrets.token_hex(6) + '.tmp')
-            temporary.write_text(json.dumps(snapshot, ensure_ascii=False), encoding='utf-8')
-            temporary.replace(ROOMS_FILE)
-        except OSError:
-            pass
+        mark_dirty()
     return response
 
 
@@ -373,6 +408,7 @@ async def state(body: Credentials, request: Request):
             state = {k: v for k, v in state.items() if k not in ('host_prompt', 'host_answer')}
         result = {'tabletop':tabletop.view(room,body.token), 'codenames': codenames.view(room, body.token), 'selected_game': room.get('selected_game'), 'is_host': is_host, 'my_camera': (room.setdefault('host_camera_id', secrets.token_hex(12)) if is_host else room['players'][body.token].setdefault('camera_id', secrets.token_hex(12))), 'host_camera': room.setdefault('host_camera_id', secrets.token_hex(12)), 'host_name': room['host_name'], 'host_avatar': room.get('host_avatar'), 'video': {'code': body.code.upper(), 'room': room['video_room'], 'password': room['video_password'], 'name': room['host_name'] if is_host else room['players'][body.token]['name']}, 'players': [{'id': p.setdefault('public_id', secrets.token_urlsafe(12)), 'camera_id': p.setdefault('camera_id', secrets.token_hex(12)), 'name': p['name'], 'avatar': p.get('avatar'), 'ready': room['ready'].get(token, False), 'connected': time.monotonic() - p['seen'] < 20} for token, p in room['players'].items()], 'connected_count': sum(time.monotonic() - p['seen'] < 20 for p in room['players'].values()), 'ready_count': sum(room['ready'].get(t, False) and time.monotonic() - p['seen'] < 20 for t, p in room['players'].items()), 'me_ready': True if is_host else room['ready'].get(body.token, False), 'reactions': room['reactions'][-20:], 'scores': merged_scores(room), 'state': state, 'detective': detective_view(room['detective']), 'quiz': quiz_game.view(room, body.token), 'writing': writing_game.view(room, body.token), 'party': party.view(room, body.token), 'active_game': room['selected_game'] if room.get('selected_game') in ('boss','domination') else 'codenames' if room.get('selected_game') == 'codenames' else 'detective' if room['detective'] is not None else (room['quiz']['id'] if room.get('quiz') else ('finish' if room.get('writing') else (room['party']['id'] if room.get('party') else (state['game_id'] if state else None))))}
         test = sandbox.active_room.get()
+        unsaved = None
         if (island := room.get('colonist')):
             request.state.colonist_moved = colonist.bot_step(island, paced=True)
             result.update(colonist=colonist.view(room, body.token), active_game='colonist')
@@ -382,13 +418,15 @@ async def state(body: Credentials, request: Request):
                 if moved:
                     city['rev'] += 1
                 request.state.monopoly_moved = monopoly.bot_step(city, paced=True) or moved
-                if await save_monopoly_result(city, request):
-                    request.state.monopoly_moved = True
+                unsaved = city
             result.update(monopoly=monopoly.view(room, body.token), active_game='monopoly')
         if test is not None:
             result['sandbox_participants'] = test.participants()
             result['video'] = None
-        return result
+    # The database write happens outside the global lock so a slow PostgreSQL cannot stall every room.
+    if unsaved is not None and await save_monopoly_result(unsaved, request):
+        mark_dirty()
+    return result
 
 
 async def save_monopoly_result(game, request):
@@ -416,7 +454,7 @@ async def save_monopoly_result(game, request):
                 ON CONFLICT (match_id, account_id) DO NOTHING
             ''', game['id'], game['settings']['title'], game['settings']['rules'], game['finished_at'], json.dumps(rows))
     except (PostgresError, OSError, TimeoutError):
-        logging.getLogger(__name__).warning('Monopoly stats pending for match %s', game['id'], exc_info=True)
+        logger.warning('Monopoly stats pending for match %s', game['id'], exc_info=True)
         return False
     game['stats_saved'] = True
     return True
@@ -513,9 +551,10 @@ async def monopoly_action(body: MonopolyAction, request: Request):
                 game['next_bot'] = now + .8
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
-        if test is None:
-            await save_monopoly_result(game, request)
-        return {'monopoly': monopoly.view(room, body.token)}
+        result = {'monopoly': monopoly.view(room, body.token)}
+    if test is None and await save_monopoly_result(game, request):
+        mark_dirty()
+    return result
 
 
 class ColonistAction(Credentials):

@@ -9,3 +9,4 @@ backend/static/
 dist/
 *.tar.gz
 server.js
+output/

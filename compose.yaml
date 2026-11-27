@@ -5,6 +5,8 @@ services:
       - "${PORT:-8000}:8000"
     environment:
       PORT: 8000
+      # IP of the reverse proxy whose X-Forwarded-For uvicorn may trust (needed for per-IP login limits).
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
       DATABASE_HOST: postgres
       POSTGRES_USER: kaban
       POSTGRES_DB: kaban

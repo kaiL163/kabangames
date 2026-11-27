@@ -7,7 +7,33 @@ concurrency:
   group: sbor-production
   cancel-in-progress: false
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Backend tests
+        run: |
+          python -m pip install -r backend/requirements.txt
+          python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Frontend build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
   deploy:
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -50,6 +76,9 @@ jobs:
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8000/api/health > /dev/null; then
               echo "Site is responding."
+              rm -f "$archive"
+              # Keep the current release and the four newest others so the disk does not fill up.
+              ls -1dt /opt/sbor-releases/*/ | grep -vxF "$release/" | tail -n +5 | xargs -r rm -rf
               exit 0
             fi
             sleep 2
