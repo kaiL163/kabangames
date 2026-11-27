@@ -39,17 +39,30 @@ class MonopolyRulesTests(unittest.TestCase):
         self.assertNotIn('token', city.view(self.room, 'guest')['players'][0])
         self.assertNotIn('account', city.view(self.room, 'guest')['players'][0])
 
-    def test_simultaneous_auction_and_expiration(self):
+    def test_player_who_declines_does_not_bid_in_auction(self):
         self.land()
         self.act(0, 'auction')
-        self.act(1, 'bid', price=110)
+        self.assertNotIn(0, self.game['auction']['seats'])
+        self.assertFalse(city.view(self.room, 'owner')['legal'].get('bid'))
         with self.assertRaises(ValueError):
             self.act(0, 'bid', price=110)
-        self.act(0, 'bid', price=120)
+        self.act(1, 'bid', price=110)
+        # The only other bidder leads, so the auction closes at once.
+        self.assertIsNone(self.game['auction'])
+        self.assertEqual(self.game['assets']['3']['owner'], 1)
+        self.assertEqual([player['cash'] for player in self.game['players']], [1200, 1090])
+
+    def test_auction_without_bids_expires(self):
+        self.land()
+        self.act(0, 'auction')
         self.assertTrue(city.tick(self.game, 126))
-        self.assertEqual(self.game['assets']['3']['owner'], 0)
-        self.assertEqual(self.game['players'][0]['cash'], 1080)
-        self.assertEqual(self.game['players'][1]['cash'], 1200)
+        self.assertNotIn('3', self.game['assets'])
+        self.assertIsNone(self.game['auction'])
+
+    def test_bots_wait_for_the_token_walk(self):
+        with patch.object(city.random, 'randint', side_effect=[2, 3]):
+            self.act(0, 'roll')
+        self.assertAlmostEqual(self.game['moving_until'], 105 + city.DICE_SECONDS + 5 * city.STEP_SECONDS)
 
     def test_liquidation_then_bankruptcy_transfers_remaining_property(self):
         self.game['assets'] = {'3': {'owner': 0, 'level': 0}, '6': {'owner': 0, 'level': 0}}

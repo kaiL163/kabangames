@@ -90,6 +90,9 @@ CHANCE = {
     'release': ('Сохрани эту карту. Она пригодится для выхода из тюрьмы.', 0),
 }
 TURN_TIMES = (30, 60, 90)
+# Must match the frontend board animation: dice tumble, then one hop per tile.
+DICE_SECONDS = 0.8
+STEP_SECONDS = 0.24
 
 
 def require(condition, message):
@@ -322,6 +325,8 @@ def settle_turn(game, now):
 
 
 def advance(game, steps, now):
+    # Bots wait until the dice and the step-by-step token walk have finished on screen.
+    game['moving_until'] = now + DICE_SECONDS + STEP_SECONDS * steps
     player = game['players'][game['active']]
     position = player['position'] + steps
     if position >= len(BOARD):
@@ -361,11 +366,13 @@ def buy(game, seat, tile, price):
 
 
 def open_auction(game, tile, now):
+    # The active player declined to buy this tile, so only the other players bid on it.
     start_price = PROPERTIES[tile]['price']
-    seats = [i for i in active_seats(game) if game['players'][i]['cash'] >= start_price]
+    seats = [i for i in active_seats(game) if i != game['active'] and game['players'][i]['cash'] >= start_price]
     phase(game, 'auction', now, 20)
     game['auction'] = dict(tile=tile, price=start_price, leader=None, seats=seats)
-    log(game, f"Аукцион: «{PROPERTIES[tile]['name']}», начальная цена {start_price} ₭.")
+    log(game, f"Аукцион: «{PROPERTIES[tile]['name']}», начальная цена {start_price} ₭. "
+              f"{game['players'][game['active']]['name']} не участвует.")
     resolve_auction(game, now)
 
 
@@ -592,7 +599,7 @@ def tick(game, now):
 
 def bot_step(game, seats=None, *, paced=False):
     now = time.time()
-    if game['phase'] in ('lobby', 'finished') or paced and now < game['next_bot']:
+    if game['phase'] in ('lobby', 'finished') or paced and now < max(game['next_bot'], game.get('moving_until', 0)):
         return False
     if seats is None:
         seats = {i for i, player in enumerate(game['players']) if player['bot']}

@@ -2,7 +2,6 @@ import React, {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {Link, useNavigate, useSearchParams} from 'react-router-dom'
 import {AccountLink, Avatar, useAccount} from './Account.jsx'
 import {CaseDialog} from './DetectiveUI.jsx'
-import {Dice} from './ColonistArt.jsx'
 import CameraStrip from './CameraStrip.jsx'
 import './monopoly.css'
 import './colonist.css'
@@ -394,6 +393,62 @@ function RoomLobby({game, data, room, action, busy, toggleReady, managePlayer, l
   </div>
 }
 
+// Timings match DICE_SECONDS and STEP_SECONDS in backend/monopoly.py, so bots wait for the walk to finish.
+const DICE_MS = 800
+const STEP_MS = 240
+const PIPS = {1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9]}
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+// last_roll defaults to the turn number before anyone rolls, so a roll is identified by turn and dice together.
+const rollKey = game => game?.dice ? `${game.last_roll}:${game.dice.join('-')}` : null
+
+export function BoarToken({color, title}) {
+  return <svg className="mp-boar" viewBox="0 0 32 32" role={title ? 'img' : undefined} aria-label={title} aria-hidden={title ? undefined : true}>
+    <path d="M8.5 11 5 3.5l8 3.8M23.5 11 27 3.5l-8 3.8" fill={color} stroke="#fff" strokeWidth="1.6" strokeLinejoin="round"/>
+    <path d="M16 5.5C9.6 5.5 5.5 10.4 5.5 16.4 5.5 22.6 10.2 27 16 27s10.5-4.4 10.5-10.6C26.5 10.4 22.4 5.5 16 5.5Z"
+      fill={color} stroke="#fff" strokeWidth="1.6"/>
+    <ellipse cx="16" cy="20.2" rx="6.2" ry="4.4" fill="#f7d9cf" stroke="#fff" strokeWidth=".8"/>
+    <circle cx="13.7" cy="20.2" r="1.15" fill="#4a2e27"/><circle cx="18.3" cy="20.2" r="1.15" fill="#4a2e27"/>
+    <path d="M9.2 20.8c-1.3 1.2-1.5 2.8-.8 4M22.8 20.8c1.3 1.2 1.5 2.8.8 4" fill="none" stroke="#fff" strokeWidth="1.7" strokeLinecap="round"/>
+    <circle cx="11.6" cy="13.6" r="1.5" fill="#1b1b1b"/><circle cx="20.4" cy="13.6" r="1.5" fill="#1b1b1b"/>
+    <circle cx="12.1" cy="13.1" r=".45" fill="#fff"/><circle cx="20.9" cy="13.1" r=".45" fill="#fff"/>
+  </svg>
+}
+
+function Die({value}) {
+  return <span className="mp-die" data-value={value} aria-hidden="true">
+    {PIPS[value].map(cell => <i key={cell} style={{gridArea: `${Math.ceil(cell / 3)} / ${(cell - 1) % 3 + 1}`}}/>)}
+  </span>
+}
+
+// Shows random faces while "rolling", then settles on the real result with its sum.
+function DicePair({values, animate}) {
+  // Changing faces is not large motion, so it also plays with reduced motion (the CSS tumble does not).
+  const [shown, setShown] = useState(animate ? [1, 1] : values)
+  const [rolling, setRolling] = useState(animate)
+  useEffect(() => {
+    if (!rolling) return
+    let ticks = 0
+    const face = () => 1 + Math.floor(Math.random() * 6)
+    const timer = setInterval(() => {
+      ticks += 1
+      if (ticks * 80 >= DICE_MS - 80) {
+        clearInterval(timer)
+        setShown(values)
+        setRolling(false)
+      } else setShown([face(), face()])
+    }, 80)
+    return () => clearInterval(timer)
+  }, [])
+  const double = values[0] === values[1]
+  return <div className={`mp-dice${rolling ? ' is-rolling' : ''}`} role="status"
+    aria-label={rolling ? 'Кубики катятся' : `Выпало ${values[0]} и ${values[1]}`}>
+    <div className="mp-dice-pair">{shown.map((value, index) => <Die key={index} value={value}/>)}</div>
+    <span className={`mp-dice-sum${double ? ' is-double' : ''}`} aria-hidden={rolling}>
+      {rolling ? 'Бросок…' : `${values[0]} + ${values[1]} = ${values[0] + values[1]}${double ? ' · дубль!' : ''}`}
+    </span>
+  </div>
+}
+
 function tilePosition(index) {
   if (index <= 10) return [1, index + 1]
   if (index <= 20) return [index - 9, 11]
@@ -401,29 +456,48 @@ function tilePosition(index) {
   return [41 - index, 1]
 }
 
-function Board({game, selected, onSelect, trade, controls, children}) {
+function Board({game, selected, onSelect, trade, controls, children, moving = false}) {
   const active = game.players[game.active]
-  const [joinedRoll] = useState(game.dice ? game.last_roll : null)
+  const [joinedRoll] = useState(rollKey(game))
   const activeTile = game.board[active.position]
   const board = useRef(null)
   const previousPositions = useRef(game.players.map(player => player.position))
+  const previousRoll = useRef(rollKey(game))
   useLayoutEffect(() => {
     const cells = board.current.querySelectorAll('.mp-tile')
     const positions = game.players.map(player => player.position)
-    if (!trade && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const rolled = rollKey(game) !== previousRoll.current
+    previousRoll.current = rollKey(game)
+    // The walk shows where a token came from, so it always plays; with reduced motion it just skips the hops.
+    if (!trade) {
+      const calm = reducedMotion()
       for (const [seat, end] of positions.entries()) {
         const start = previousPositions.current[seat]
         if (start === end || game.players[seat].eliminated) continue
         const token = cells[end].querySelector(`[data-seat="${seat}"]`)
         if (!token) continue
         const target = cells[end].getBoundingClientRect()
-        const steps = (end - start + cells.length) % cells.length
-        const through = steps <= 12 ? Array.from({length:steps}, (_, i) => (start + i) % cells.length) : [start]
-        const frames = through.map(index => {
+        // Tile centres, not corners: corner tiles are larger than the others.
+        const offset = index => {
           const source = cells[index].getBoundingClientRect()
-          return {transform:`translate(${source.x - target.x}px,${source.y - target.y}px)`}
+          return [source.x + source.width / 2 - target.x - target.width / 2, source.y + source.height / 2 - target.y - target.height / 2]
+        }
+        const steps = (end - start + cells.length) % cells.length
+        // Normal moves hop tile by tile; long jumps (arrest, Chance cards) fly in one arc.
+        const path = steps <= 12 ? Array.from({length: steps + 1}, (_, i) => (start + i) % cells.length) : [start, end]
+        const hop = calm ? 0 : Math.max(10, target.height * .45)
+        const frames = []
+        path.forEach((index, i) => {
+          const [x, y] = offset(index)
+          frames.push({transform: `translate(${x}px,${y}px)`, offset: i / (path.length - 1)})
+          if (i < path.length - 1) {
+            const [nx, ny] = offset(path[i + 1])
+            frames.push({transform: `translate(${(x + nx) / 2}px,${(y + ny) / 2 - hop * (path.length === 2 && steps > 12 ? 3 : 1)}px)`,
+              offset: (i + .5) / (path.length - 1)})
+          }
         })
-        token.animate([...frames, {transform:'none'}], {duration:Math.min(650, 180 + steps * 40), easing:'ease-out'})
+        token.animate(frames, {duration: steps <= 12 ? steps * STEP_MS : 700, delay: rolled ? DICE_MS : 0,
+          easing: 'linear', fill: 'backwards'})
       }
     }
     previousPositions.current = positions
@@ -455,7 +529,8 @@ function Board({game, selected, onSelect, trade, controls, children}) {
         {asset?.level > 0 && <span className="mp-upgrades" aria-label={`Улучшений: ${asset.level}`}>◆ {asset.level}</span>}
         <span className="mp-tokens">{game.players.map((player, seat) =>
           player.position === index && !player.eliminated
-            ? <i key={seat} data-seat={seat} className={`mp-token${seat === game.active ? ' is-active' : ''}`} style={{background:COLORS[seat]}} title={player.name}/>
+            ? <span key={seat} data-seat={seat} className={`mp-token${seat === game.active ? ' is-active' : ''}`} title={player.name}>
+              <BoarToken color={COLORS[seat]}/></span>
             : null)}</span>
       </button>
     })}
@@ -463,10 +538,14 @@ function Board({game, selected, onSelect, trade, controls, children}) {
       {trade ? <p>Нажми на свою улицу или улицу соперника, чтобы добавить её в обмен.</p> : <>
         <div className="mp-center-actions">{controls}</div>
         <div className="mp-board-status">
-          {game.phase !== 'finished' && <span>{activeTile.name}</span>}
-          {game.dice && <Dice key={game.last_roll} values={game.dice} animate={game.last_roll !== joinedRoll}/>}
-          {game.chance_notice && <div className="mp-chance-notice" role="status">
-            <strong>Шанс · {game.chance_notice.player}</strong>
+          {game.phase !== 'finished' && <p className="mp-move-line">
+            {!moving && <span className="mp-move-token"><BoarToken color={COLORS[game.active]}/></span>}
+            {/* During the walk the destination would spoil the roll, so only the mover is named. */}
+            <span><b>{moving ? 'Фишка в пути' : active.name}</b>{moving ? '' : ` · ${activeTile.name}`}</span>
+          </p>}
+          {game.dice && <DicePair key={rollKey(game)} values={game.dice} animate={rollKey(game) !== joinedRoll}/>}
+          {game.chance_notice && !moving && <div className="mp-chance-notice" role="status">
+            <strong><span aria-hidden="true">?</span> Шанс · {game.chance_notice.player}</strong>
             <span>{game.chance_notice.text}</span>
           </div>}
         </div>
@@ -510,6 +589,7 @@ function Auction({game, action, busy}) {
         <button disabled={busy}>Поставить</button>
       </form>
     </> : <p className="mp-action-hint">{auction.leader === game.me ? 'Твоя ставка лидирует — ждём соперников.'
+      : game.me === game.active ? 'Ты отказался от покупки, поэтому торгуются остальные игроки.'
       : 'Ты не участвуешь в торгах: спасовал или не хватает денег.'}</p>}
   </section>
 }
@@ -741,16 +821,32 @@ function TileCard({game, selected, anchor, close, action, busy}) {
 function Feed({game, busy, action}) {
   const [message, setMessage] = useState('')
   const [showReactions, setShowReactions] = useState(false)
+  const [onlyChat, setOnlyChat] = useState(false)
   const list = useRef(null)
   const input = useRef(null)
-  const lastMessage = game.feed.at(-1)?.id
+  const pinned = useRef(true)
+  const items = onlyChat ? game.feed.filter(item => item.name) : game.feed
+  const lastMessage = items.at(-1)?.id
+  // Follow new messages only while the reader is already at the bottom of the list.
   useLayoutEffect(() => {
-    if (list.current) list.current.scrollTop = list.current.scrollHeight
-  }, [lastMessage])
+    if (list.current && pinned.current) list.current.scrollTop = list.current.scrollHeight
+  }, [lastMessage, onlyChat])
+  const seatOf = name => game.players.findIndex(player => player.name === name)
   return <section className="mp-panel mp-feed" aria-label="Чат и события">
-    <ul ref={list} aria-label="Сообщения">{game.feed.map(item => <li key={item.id} className={item.name ? undefined : 'mp-feed-event'}>
-      {item.name && <strong>{item.name} </strong>}{item.text}
-    </li>)}</ul>
+    <div className="mp-feed-tabs" role="tablist" aria-label="Что показывать">
+      <button type="button" role="tab" aria-selected={!onlyChat} onClick={() => setOnlyChat(false)}>Всё</button>
+      <button type="button" role="tab" aria-selected={onlyChat} onClick={() => setOnlyChat(true)}>Чат</button>
+    </div>
+    <ul ref={list} aria-label="Сообщения" aria-live="polite" onScroll={event => {
+      const element = event.currentTarget
+      pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24
+    }}>
+      {items.map(item => item.name
+        ? <li key={item.id} className="mp-feed-message" style={{'--player': COLORS[seatOf(item.name)] ?? '#8aa3a0'}}>
+          <strong>{item.name}</strong><span>{item.text}</span></li>
+        : <li key={item.id} className="mp-feed-event">{item.text}</li>)}
+      {!items.length && <li className="mp-feed-event">{onlyChat ? 'Пока никто не писал. Начни первым!' : 'Здесь появятся ходы и сообщения.'}</li>}
+    </ul>
         <form className="mp-inline" onSubmit={async event => {
           event.preventDefault()
           if (message.trim() && await action('chat', {text:message})) {
@@ -766,7 +862,7 @@ function Feed({game, busy, action}) {
                 input.current?.focus()
               }}>{emoji}</button>)}
           </div>}
-          <input ref={input} aria-label="Сообщение" placeholder="Сообщение" maxLength={300} value={message} onChange={event => setMessage(event.target.value)}/>
+          <input ref={input} aria-label="Сообщение" placeholder="Напиши всем и нажми Enter" maxLength={300} value={message} onChange={event => setMessage(event.target.value)}/>
           <button disabled={busy || !message.trim()} aria-label="Отправить сообщение">➤</button>
         </form>
   </section>
@@ -800,6 +896,22 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
       document.removeEventListener('keydown', closeOnEscape)
     }
   }, [playerMenu])
+  // While the dice tumble and the token walks, the centre shows the move instead of the next decision.
+  const [moving, setMoving] = useState(false)
+  const lastRoll = rollKey(data?.monopoly)
+  const seenRoll = useRef(lastRoll)
+  useEffect(() => {
+    const dice = data?.monopoly?.dice
+    if (lastRoll === seenRoll.current || !dice) {
+      seenRoll.current = lastRoll
+      setMoving(false)
+      return
+    }
+    seenRoll.current = lastRoll
+    setMoving(true)
+    const timer = setTimeout(() => setMoving(false), DICE_MS + (dice[0] + dice[1]) * STEP_MS)
+    return () => clearTimeout(timer)
+  }, [lastRoll])
   const game = data?.monopoly
   if (!game) return <main className="mp-app"><p role="status">Подключаемся к партии…</p></main>
   const action = (name, fields) => onAction({action:name, match_id:game.id, rev:game.rev, ...fields})
@@ -810,7 +922,8 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
     {game.phase === 'lobby' ? <section className="mp-card mp-wait-row is-own mp-lobby-page">
       <RoomLobby {...{game, data, room, action, busy, toggleReady, managePlayer, leave}}/></section>
       : <>
-        <div className="mp-match-title"><h1>Kaban Monopoly</h1><div className="mp-inline">
+        <div className="mp-match-title"><div className="mp-match-brand">
+          <img src="/images/monopoly-logo.webp" alt="" width="44" height="46"/><h1>Kaban Monopoly</h1></div><div className="mp-inline">
           <button onClick={() => setRules(true)}>Правила</button>
           <button onClick={() => playing ? setConfirmLeave(true) : leave()}>Выйти</button>
         </div></div>
@@ -839,8 +952,11 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
             </ul>
             <div className="mp-camera"><CameraStrip/></div>
           </section>
-          <div className="mp-table"><Board key={game.id} game={game} selected={selected} onSelect={selectTile} controls={<>
-            <Actions {...{game, busy, action, leave}}/>
+          <div className="mp-table"><Board key={game.id} game={game} selected={selected} onSelect={selectTile} moving={moving} controls={<>
+            {moving && game.phase !== 'finished' ? <section className="mp-panel mp-action" role="status">
+              <h2>Бросок кубиков…</h2>
+              <p className="mp-action-hint">Фишка идёт по полю — решение появится, когда она встанет на клетку.</p>
+            </section> : <Actions {...{game, busy, action, leave}}/>}
             {game.deal && [game.deal.seller,game.deal.buyer].includes(game.me) && <TradeOffer {...{game, busy, action}}/>}
           </>}>
             <Feed {...{game, busy, action}}/>

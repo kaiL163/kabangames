@@ -398,7 +398,86 @@ body:has(.mp-live){overflow:hidden}
 .mp-dialog .mp-choice>button.mp-danger{border-color:#b8432f;background:#b8432f;color:#fff}
 .mp-dialog .mp-choice>button:not(:disabled):hover{filter:brightness(.95)}
 .mp-dialog .mp-choice>button:disabled{opacity:.5;cursor:default}
-.mp-match .mp-feed form input{background:#1b3242;border-color:#3e5a6c;color:#eef5f9}
+/* Match table: light background picture, dark green board frame (tiles keep their own colours) */
+.mp-app.mp-live{background:#f3ecdd url('/images/monopoly-table-bg.webp') center bottom/cover no-repeat;color:#1e3a32}
+.mp-match{color:#1e3a32}
+.mp-match-brand{display:flex;align-items:center;gap:10px;min-width:0}
+.mp-match-brand img{width:clamp(34px,4vw,54px);height:auto;filter:drop-shadow(0 2px 3px #1e3a3233)}
+.mp-live .mp-match-title h1{color:#1e3a32;font-size:clamp(17px,1.9vw,26px)}
+.mp-live .mp-match-title button{background:#fffdf6;color:#1e3a32;border-color:#cfd2be;box-shadow:0 1px 3px #1e3a3214}
+.mp-player-panel>h2{color:#4d6157}
+.mp-players li{background:#fffdf6eb;border:1px solid #e3dfcc;box-shadow:0 2px 10px #1e3a3214}
+.mp-live .mp-players .mp-player-card{color:#1e3a32}
+.mp-players small{color:#5d6f66}
+.mp-player-card .mp-face{background:#eef0e2;color:#1e3a32}
+.mp-player-card .mp-face.is-bot{background:#e3ebe7;color:#4b6358}
+.mp-players li.is-active{background:var(--player);border-color:transparent;box-shadow:0 10px 24px color-mix(in srgb,var(--player) 45%,transparent);transform:translateX(4px)}
+.mp-players li{transition:background .3s,transform .3s,box-shadow .3s}
+.mp-live .mp-players li.is-active .mp-player-card,.mp-players li.is-active small{color:#fff}
+.mp-player-out{color:#7d8a84}
+.mp-player-menu{background:#1e3a32;border-color:#3f5f53}
+.mp-live .mp-player-menu button{background:#2c5446;border-color:#4b7363}
+.mp-live .mp-camera .camera-publisher.camera-tools{background:#fffdf6eb;color:#1e3a32;border-color:#e3dfcc}
+.mp-live .mp-match-title button:not(:disabled):hover,.mp-live .mp-camera button:not(:disabled):hover{background:#eef0e2;filter:none}
+.mp-live .mp-camera button{background:#eef0e2;color:#1e3a32;border-color:#d3d6c2}
+.mp-board{background:#1e3a32;border-color:#1e3a32;border-radius:14px;box-shadow:0 18px 44px #1e3a3240}
+.mp-board-center{background:radial-gradient(ellipse at 50% 22%,#376656,#1f3d34 72%)}
+.case-dialog.mp-trade-dialog{background:#1e3a32}
+.mp-trade-dialog .cd-heading{background:#1e3a32;border-color:#3f5f53}
+
+/* Boar tokens: one per player, in the player's colour; the active one bobs */
+.mp-tile .mp-tokens,.mp-property:has(.mp-upgrades) .mp-tokens{inset:0;flex-direction:row;flex-wrap:wrap;align-content:center;justify-content:center;gap:0;z-index:3}
+.mp-tile .mp-token{display:block;width:clamp(15px,3.5cqw,30px);height:auto;aspect-ratio:1;margin:-2px;border:0;border-radius:0;background:none;box-shadow:none;outline:0;filter:drop-shadow(0 2px 2px #0007)}
+.mp-boar{display:block;width:100%;height:100%;overflow:visible}
+/* Tokens stand on the inner edge of the tile (towards the board centre) so tile names stay readable */
+.mp-edge-top:not(.mp-corner) .mp-tokens{align-content:flex-end;inset:auto 0 -6% 0;top:auto}
+.mp-edge-bottom:not(.mp-corner) .mp-tokens{align-content:flex-start;inset:-6% 0 auto 0}
+.mp-edge-left:not(.mp-corner) .mp-tokens{justify-content:flex-end;inset:0 -6% 0 auto;width:60%}
+.mp-edge-right:not(.mp-corner) .mp-tokens{justify-content:flex-start;inset:0 auto 0 -6%;width:60%}
+.mp-tile .mp-token.is-active{z-index:2;animation:mp-bob 1.4s ease-in-out infinite}
+@keyframes mp-bob{50%{transform:translateY(-14%) scale(1.06)}}
+
+/* Centre of the board: who is where, dice, Chance card */
+.mp-board-status{gap:clamp(6px,1.4cqw,12px)}
+.mp-app .mp-move-line{display:flex;align-items:center;gap:8px;max-width:100%;padding:5px 14px 5px 6px;border-radius:99px;background:#ffffff1a;color:#f4efdd;font-size:clamp(11px,1.8cqw,15px)}
+.mp-move-line b{font-weight:800}
+.mp-move-token{flex:none;width:clamp(18px,3.4cqw,28px)}
+.mp-dice{display:grid;justify-items:center;gap:clamp(6px,1.2cqw,10px)}
+.mp-dice-pair{display:flex;gap:clamp(10px,2.4cqw,22px)}
+.mp-die{display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);place-items:center;width:clamp(34px,7.5cqw,62px);aspect-ratio:1;padding:13%;border-radius:22%;background:linear-gradient(145deg,#fffdf6,#e9e1cc);box-shadow:inset 0 -3px 0 #d3c9ae,0 8px 16px #0006}
+.mp-die i{width:74%;aspect-ratio:1;border-radius:50%;background:#1e3a32;box-shadow:inset 0 1px 1px #000a}
+.mp-die[data-value="1"] i{width:90%;background:#c0533a}
+.mp-dice.is-rolling .mp-die{animation:mp-tumble .32s linear infinite}
+.mp-dice.is-rolling .mp-die:last-child{animation-duration:.27s;animation-direction:reverse}
+.mp-dice:not(.is-rolling) .mp-die{animation:mp-land .4s cubic-bezier(.3,1.6,.5,1)}
+@keyframes mp-tumble{25%{transform:rotate(90deg) translateY(-22%)}50%{transform:rotate(180deg)}75%{transform:rotate(270deg) translateY(-14%)}100%{transform:rotate(360deg)}}
+@keyframes mp-land{0%{transform:scale(1.18)}100%{transform:none}}
+.mp-dice-sum{padding:4px 12px;border-radius:99px;background:#ffffff1f;color:#f4efdd;font-size:clamp(11px,1.8cqw,15px);font-weight:800}
+.mp-dice-sum.is-double{background:#edc875;color:#203a2f}
+.mp-chance-notice{border:0;background:#fbefc8;color:#4b3a12;box-shadow:0 8px 18px #0005;animation:mp-pop .35s ease-out}
+.mp-chance-notice strong span{display:inline-grid;place-items:center;width:1.4em;height:1.4em;margin-right:4px;border-radius:50%;background:#c0533a;color:#fff}
+@keyframes mp-pop{0%{transform:scale(.85);opacity:0}100%{transform:none;opacity:1}}
+.mp-center-actions .mp-action{animation:mp-pop .25s ease-out}
+
+/* Chat: tabs, coloured names, quiet event lines */
+.mp-match .mp-feed{background:#0000002b;border-color:transparent;border-radius:12px}
+.mp-feed-tabs{display:flex;gap:4px}
+.mp-live .mp-feed .mp-feed-tabs button{min-height:24px;padding:2px 12px;border-color:transparent;border-radius:99px;background:transparent;color:#cfe0d6;font-size:clamp(10px,1.7cqw,12px)}
+.mp-live .mp-feed .mp-feed-tabs button[aria-selected=true]{background:#ffffff24;color:#fff}
+.mp-feed ul{font-size:clamp(11px,1.75cqw,13px)}
+.mp-feed li,.mp-match .mp-feed li{border:0;padding:3px 0}
+.mp-feed-message{display:flex;align-items:baseline;gap:6px}
+.mp-feed-message strong{flex:none;padding:0 7px;border-radius:6px;background:var(--player);color:#fff;font-size:.85em}
+.mp-feed-message span{min-width:0;color:#f6f2e4}
+.mp-feed li.mp-feed-event{position:relative;padding-left:12px;color:#a9c3b8;font-size:.88em}
+.mp-feed li.mp-feed-event::before{content:"";position:absolute;left:2px;top:.7em;width:5px;height:5px;border-radius:50%;background:#6f9284}
+.mp-match .mp-feed form input{background:#00000030;border-color:#ffffff26;border-radius:99px;padding-inline:12px;color:#fff}
+.mp-match .mp-feed form input::placeholder{color:#b9cbc3}
+.mp-live .mp-feed form button{border-radius:99px;background:#ffffff1f;border-color:transparent}
+@media (prefers-reduced-motion: reduce){
+ .mp-tile .mp-token.is-active,.mp-dice .mp-die,.mp-chance-notice,.mp-center-actions .mp-action{animation:none!important}
+ .mp-players li{transition:none}
+}
 
 @media(max-width:900px){
  /* style.css hides "nav a" below 800px for the site header; the Monopoly nav must stay visible */
