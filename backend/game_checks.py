@@ -147,7 +147,7 @@ def codenames_check():
 
 
 def tabletop_check(mode):
-    room = test_room(6 if mode == 'boss' else 3)
+    room = test_room(min(tabletop.BOSS_PLAYER_COUNTS) if mode == 'boss' else 3)
     tabletop.setup(room, mode)
     game = room['tabletop']
 

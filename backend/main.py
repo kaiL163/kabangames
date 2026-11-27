@@ -311,7 +311,8 @@ async def join(body: Join, request: Request):
         existing_names = [room['host_name'], *[p['name'] for p in room['players'].values()]]
         if name.casefold() in {n.casefold() for n in existing_names}:
             raise HTTPException(400, 'Этот ник уже занят в лобби')
-        if len(room['players']) >= (24 if room.get('selected_game')=='domination' else 15):
+        guest_limit = {'domination': 24, 'boss': max(tabletop.BOSS_PLAYER_COUNTS) - 1}
+        if len(room['players']) >= guest_limit.get(room.get('selected_game'), 15):
             raise HTTPException(400, 'Комната заполнена')
         island = room.get('colonist')
         if island and (island['phase'] != 'lobby' or len(room['players']) + island['bots'] >= 3):
@@ -831,7 +832,7 @@ app.include_router(admin.build_router(GAME_MODES, detective_check))
 
 class SandboxCreate(BaseModel):
     game: str = Field(max_length=20)
-    bots: int = Field(ge=1, le=12)
+    bots: int = Field(ge=1, le=max(tabletop.BOSS_PLAYER_COUNTS) - 1)
 
 
 class SandboxSeat(BaseModel):
@@ -882,6 +883,10 @@ async def create_sandbox(body: SandboxCreate, request: Request, profile: admin.A
         raise HTTPException(404, 'Режим не найден.')
     if body.game == 'colonist' and body.bots > 3:
         raise HTTPException(400, 'В Колонисте можно добавить до трёх ботов.')
+    if body.game == 'boss' and body.bots + 1 not in tabletop.BOSS_PLAYER_COUNTS:
+        raise HTTPException(400, 'Для тестовой партии нужно 9, 13 или 17 ботов.')
+    if body.game != 'boss' and body.bots > 12:
+        raise HTTPException(422, 'Для этой игры можно добавить до 12 ботов.')
     async with lock:
         room = new_room(secrets.token_urlsafe(32), profile['nickname'], body.game, avatar=profile['avatar'])
         return sandbox.create(request.state.account_id, body.game, body.bots, room).summary()

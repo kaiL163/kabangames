@@ -69,12 +69,15 @@ function spot(action, target, label, selected, onPick, busy) {
     role: 'button', tabIndex: busy ? -1 : 0, 'aria-label': label, 'aria-disabled': busy,
     'aria-pressed': selected?.action === action && selected?.target === target,
     onClick: choose, onKeyDown: event => {
-      if (event.key === 'Enter' || event.key === ' ') {event.preventDefault();choose()}
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        if (!event.repeat) choose()
+      }
     },
   }
 }
 
-function IslandBoard({game, mode, selected, onPick, onConfirm, onCancel, busy}) {
+function IslandBoard({game, mode, selected, onPick, onCancel, busy}) {
   const [zoom, setZoom] = useState(false)
   const mapScroll = useRef(null)
   useLayoutEffect(() => {
@@ -85,10 +88,11 @@ function IslandBoard({game, mode, selected, onPick, onConfirm, onCancel, busy}) 
   const choices = new Set(legal[mode] || [])
   const rolled = game.dice?.reduce((a, b) => a+b, 0)
   return <section className="isle-map">
-    <div className="isle-map-title"><div><strong>{BUILD[mode] || 'Остров'}</strong></div>
+    <div className="isle-map-title"><div><strong>{BUILD[mode] || 'Остров'}</strong>
+      {selected && <small className="isle-map-confirm" role="status">Нажми на выбранное место ещё раз</small>}
+    </div>
       <div className="isle-buttons">
         {selected && <button className="isle-button" aria-label="Снять выбор на поле" onClick={onCancel}>×</button>}
-        {selected && <button className="isle-button is-primary" disabled={busy} onClick={onConfirm}>Подтвердить</button>}
         <button className="isle-button" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>{zoom ? 'Уменьшить' : 'Приблизить'}</button>
       </div>
     </div>
@@ -181,35 +185,50 @@ function Discard({game, action, busy, error}) {
   const cards = resources.flatMap(kind => Array.from({length:game.hand[kind]}, (_, index) => ({kind, id:`${kind}-${index}`, number:index+1})))
   const picked = cards.filter(card => selected.includes(card.id))
   const total = picked.length
-  function submit(event) {
-    event.preventDefault()
-    if (busy || total !== game.discard) return
+  const confirmCard = total === game.discard ? selected.at(-1) : null
+  function returnCard(id) {
+    setSelected(current => current.filter(card => card !== id))
+  }
+  function chooseCard(id) {
+    if (id !== confirmCard) {
+      if (selected.includes(id)) returnCard(id)
+      else setSelected(current => [...current, id])
+      return
+    }
     const counts = {}
     for (const {kind} of picked) counts[kind] = (counts[kind] ?? 0)+1
     action({action:'discard', counts})
   }
   return <CaseDialog title="Сброс ресурсов" wide>
-    <form className="isle-discard" onSubmit={submit}>
-      <p>Выбери карты для сброса. Нажми на выбранную карту ещё раз, чтобы вернуть её в руку.</p>
+    <div className="isle-discard">
+      <p>{confirmCard
+        ? 'Нажми на последнюю выбранную карту ещё раз, чтобы сбросить карты. Крестик вернёт её в руку.'
+        : 'Выбери карты для сброса. Повторное нажатие на выбранную карту вернёт её в руку.'}</p>
       <div className="isle-discard-cards" role="group" aria-label="Карты в твоей руке">
         {cards.map(({kind, id, number}) => {
           const marked = selected.includes(id)
-          return <button key={id} type="button" className="isle-discard-card" aria-pressed={marked}
+          const confirms = id === confirmCard
+          return <div key={id} className="isle-discard-slot">
+            <button type="button" className={confirms ? 'isle-discard-card is-confirming' : 'isle-discard-card'} aria-pressed={marked}
             aria-label={`${RESOURCE[kind][0]}, карта ${number} из ${game.hand[kind]}`}
+            aria-description={confirms ? 'Нажми ещё раз, чтобы сбросить выбранные карты' : undefined}
             style={{'--resource-art':TERRAIN_COLORS[kind]}} disabled={busy || !marked && total >= game.discard}
-            onClick={() => setSelected(current => marked ? current.filter(card => card !== id) : [...current, id])}>
+            onKeyDown={event => { if (event.repeat && event.key === 'Enter') event.preventDefault() }}
+            onClick={() => chooseCard(id)}>
             <ResourceArt kind={kind}/>
             <span>{RESOURCE[kind][0]}</span>
-            {marked && <span className="isle-discard-mark" aria-hidden="true">✓</span>}
-          </button>
+            {marked && !confirms && <span className="isle-discard-mark" aria-hidden="true">✓</span>}
+            </button>
+            {confirms && <button type="button" className="isle-discard-mark isle-discard-return" disabled={busy}
+              aria-label={`Вернуть карту: ${RESOURCE[kind][0]}`} onClick={() => returnCard(id)}>×</button>}
+          </div>
         })}
       </div>
       {error && <p className="isle-error" role="alert">{error}</p>}
       <div className="isle-discard-footer">
         <strong role="status">Выбрано {total} из {game.discard}</strong>
-        <button className="isle-button is-primary" disabled={busy || total !== game.discard}>Сбросить карты</button>
       </div>
-    </form>
+    </div>
   </CaseDialog>
 }
 
@@ -451,6 +470,16 @@ function IslandMatch({game, room, act, busy}) {
   const status = finished ? `Победа · ${game.players[game.winner].name}`
     : game.discard ? 'Выбери карты для сброса' : game.phase === 'discard' ? `Ждём сброс карт · ${game.pending}`
     : myTurn ? PHASE[game.phase] : `Ходит ${active}`
+  async function pickSpot(spot) {
+    if (selected?.action !== spot.action || selected.target !== spot.target) {
+      setPending(spot)
+      return
+    }
+    if (await act(spot)) {
+      setPending(null)
+      setTool(null)
+    }
+  }
   return <div className="isle-match">
     <section className="isle-turn">
       <div className="isle-turn-heading"><i style={{background:COLORS[game.active]}}/><div><small>{game.phase.startsWith('setup') ? `РАССТАНОВКА · ${game.cursor+1} / ${game.players.length*2}` : `ХОД ${game.turn}`}{myTurn && !finished ? ' · ТВОЙ ХОД' : ''}</small><h2 role="status">{status}</h2></div></div>
@@ -460,9 +489,7 @@ function IslandMatch({game, room, act, busy}) {
         {myTurn && game.phase === 'steal' && game.legal.steal.map(target => <button className="isle-button" disabled={busy} key={target} onClick={() => act({action:'steal', target})}>{game.players[target].name}</button>)}
       </div>}
     </section>
-    <IslandBoard game={game} mode={mode} selected={selected} onPick={setPending} onCancel={() => setPending(null)} busy={busy} onConfirm={async () => {
-        if (await act(selected)) {setPending(null);setTool(null)}
-      }}/>
+    <IslandBoard game={game} mode={mode} selected={selected} onPick={pickSpot} onCancel={() => setPending(null)} busy={busy}/>
     <section className="isle-console" aria-label="Ресурсы и действия">
       {game.hand && <div className="isle-hand">
         <div className="isle-console-title"><strong>Твои ресурсы</strong><button className="isle-text-button" disabled={game.cards.length === 0} onClick={() => setPanel('development')}>Развитие · {game.cards.length}</button></div>

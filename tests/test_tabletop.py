@@ -33,8 +33,13 @@ class TabletopTests(unittest.TestCase):
             self.assertTrue(all('role' not in x and x['color'] is None for x in v['players']))
             self.assertEqual(v['me']['role'],p['role'])
         self.assertEqual(tt.view(r,'observer')['players'],[])
-    def test_readiness_minimum_and_even_count(self):
-        for n in (4,7):
+    def test_boss_roster_sizes_and_readiness(self):
+        for n in (10,14,18):
+            with self.subTest(count=n):
+                game = self.start(count=n)['tabletop']
+                self.assertEqual(sum(player['room'] == 'A' for player in tt.members(game)), n//2)
+                self.assertEqual(sum(player['room'] == 'B' for player in tt.members(game)), n//2)
+        for n in (6,9,12,16,19):
             r=self.room(count=n)
             with self.assertRaises(ValueError):self.act(r,'p0','start')
         r=self.room();r['tabletop']['members']['p1']['ready']=False

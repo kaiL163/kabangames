@@ -6,6 +6,7 @@ import time
 
 COUNTRIES=['🇺🇸 США','🇷🇺 Россия','🇨🇳 Китай','🇩🇪 Германия','🇯🇵 Япония','🇧🇷 Бразилия','🇮🇳 Индия','🇸🇦 Саудовская Аравия']
 ROLES={'boss':'Босс','saboteur':'Подрывник','commissar':'Комиссар','quiet':'Тихоня','spy':'Шпион','civilian':'Мирный'}
+BOSS_PLAYER_COUNTS = (10, 14, 18)
 
 def names(room):return {room['host']:room['host_name'],**{t:p['name'] for t,p in room['players'].items()}}
 def log(g,text,scope='all'):g['log'].append({'id':secrets.token_hex(6),'text':text,'scope':scope});g['log']=g['log'][-200:]
@@ -31,7 +32,8 @@ def transfer_host(room,target):
 def alive(t):return any(not c['destroyed'] for c in t['cities'])
 def team(g,tid):return next((t for t in g['countries'] if t['id']==tid),None)
 def start_hat(g):
-    roster=members(g);require(6<=len(roster)<=16 and len(roster)%2==0,'Нужно чётное число игроков: от 6 до 16')
+    roster = members(g)
+    require(len(roster) in BOSS_PLAYER_COUNTS, 'Для партии нужно 10, 14 или 18 игроков')
     rng=secrets.SystemRandom();rng.shuffle(roster)
     colors=['blue']*(len(roster)//2)+['red']*(len(roster)//2);rng.shuffle(colors)
     for index,p in enumerate(roster):p.update(color=colors[index],role='civilian',room='A' if index<len(roster)//2 else 'B',shown=False,checked=None,used=False)
@@ -232,6 +234,7 @@ def view(room,token):
     scope=p.get('room') if p else None
     data['log']=[x for x in g['log'] if x['scope']=='all' or x['scope']==scope or finished]
     if g['kind']=='boss':
+        data['player_counts'] = BOSS_PLAYER_COUNTS
         data['roles']=ROLES;data['hats']=g.get('hats',{});data['submitted']=list(g.get('sent',{}))
         data['players']=[{'id':x['id'],'name':x['name'],'room':x.get('room'),'color':x.get('color') if finished or x.get('shown') else None,**({'role':x['role'],'allegiance':x['allegiance']} if finished else {})} for x in members(g) if setup_phase or finished or scope and x.get('room')==scope]
         data['messages']=[m for m in g['messages'] if finished or m['room']==scope]
