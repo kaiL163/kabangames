@@ -1,5 +1,5 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react'
-import {Link, useSearchParams} from 'react-router-dom'
+import {Link, useNavigate, useSearchParams} from 'react-router-dom'
 import {AccountLink, Avatar, useAccount} from './Account.jsx'
 import {CaseDialog} from './DetectiveUI.jsx'
 import {Dice} from './ColonistArt.jsx'
@@ -94,7 +94,7 @@ function CreateParty({close, create, busy, error}) {
       <label>Твоё имя<input name="name" maxLength={20} required defaultValue={profile?.nickname || ''}/></label>
       <div className="mp-form-pair">
         <label>Игроки<select name="seats" defaultValue="4"><option>2</option><option>3</option><option>4</option></select></label>
-        <label>Доступ<select name="visibility"><option value="private">По коду</option><option value="public">Открытая</option></select></label>
+        <label>Доступ<select name="visibility" defaultValue="public"><option value="public">Открытая</option><option value="private">По коду</option></select></label>
         <label>Правила<select name="rules">{Object.entries(RULES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
         <label>Время на действие<select name="seconds" defaultValue="60"><option>30</option><option>60</option><option>90</option></select></label>
       </div>
@@ -105,21 +105,28 @@ function CreateParty({close, create, busy, error}) {
   </CaseDialog>
 }
 
-export function MonopolyHub({room, city, create, join, busy, error}) {
+export function MonopolyHub({room, data, city, create, join, onAction, toggleReady, managePlayer, leave, busy, error}) {
+  const navigate = useNavigate()
+  const [joining, setJoining] = useState(null)
+  useEffect(() => {
+    if (room && city && city.phase !== 'lobby') navigate(roomPath(room.code), {replace:true})
+  }, [room, city?.phase, navigate])
   const {profile} = useAccount()
   const [search] = useSearchParams()
   const [code, setCode] = useState(search.get('code')?.toUpperCase().slice(0, 4) || '')
   const [creating, setCreating] = useState(false)
   const {value: waiting, loading, error: listError} = useMonopolyData('rooms', true)
-  const resume = city ? roomPath(room.code) : room ? `/lobby/${room.code}` : null
+  const resume = room && !city ? `/lobby/${room.code}` : null
+  const ownLobby = room && city?.phase === 'lobby' && data
+  const lobbyAction = (name, fields) => onAction({action:name, match_id:city.id, rev:city.rev, ...fields})
   return <main className="mp-app">
     <Nav room={room} city={city}/>
     <section className="mp-hero">
       <div>
         <h1>Монополия</h1>
         <p className="mp-hero-copy">Покупай кварталы, торгуй с друзьями и развивай свой город.</p>
-        {resume ? <Link className="mp-primary" to={resume}>{city ? 'Вернуться в партию' : 'Вернуться в свою комнату'}</Link>
-          : <button className="mp-primary" onClick={() => setCreating(true)}>Создать партию</button>}
+        {resume ? <Link className="mp-primary" to={resume}>Вернуться в свою комнату</Link>
+          : !room && <button className="mp-primary" onClick={() => setCreating(true)}>Создать партию</button>}
       </div>
       <img src="/images/monopoly-boar.webp" alt=""/>
     </section>
@@ -128,13 +135,14 @@ export function MonopolyHub({room, city, create, join, busy, error}) {
         <div className="mp-waiting-head"><h2>Ожидают игры</h2>{!room && <button onClick={() => setCreating(true)}>Создать игру</button>}</div>
         {loading && <p role="status">Загружаем партии…</p>}
         {listError && <p role="alert" className="mp-error">{listError}</p>}
-        {waiting?.length === 0 && <p>Сейчас открытых комнат нет. Создай свою и пригласи друзей.</p>}
+        {waiting?.length === 0 && !ownLobby && <p>Сейчас открытых комнат нет. Создай свою и пригласи друзей.</p>}
+        {ownLobby && (!city.settings.public || (waiting && !waiting.some(item => item.code === room.code))) && <RoomLobby game={city} data={data} room={room} action={lobbyAction} busy={busy} toggleReady={toggleReady} managePlayer={managePlayer} leave={leave}/>}
         {waiting?.length > 0 && <ul className="mp-room-list">
-          {waiting.map(item => <li key={item.code} className="mp-waiting-room">
+          {waiting.map(item => ownLobby && item.code === room.code ? <li key={item.code}><RoomLobby game={city} data={data} room={room} action={lobbyAction} busy={busy} toggleReady={toggleReady} managePlayer={managePlayer} leave={leave}/></li> : <li key={item.code} className="mp-waiting-room">
             <div className="mp-waiting-title"><strong>{item.title}</strong><small>{RULES[item.rules]} · {item.seconds} с</small></div>
             <div className="mp-waiting-seats">
               {(item.participants || []).map((player, index) => <div className="mp-waiting-player" key={index}><Avatar id={player.avatar} fallback={player.name.slice(0, 1)}/><span>{player.name}</span></div>)}
-              {Array.from({length:item.free}, (_, index) => <button type="button" key={index} disabled={Boolean(room)} onClick={() => setCode(item.code)}><b>＋</b><span>Присоединиться</span></button>)}
+              {Array.from({length:item.free}, (_, index) => <button type="button" key={index} disabled={Boolean(room)} onClick={() => profile?.nickname ? join(item.code, profile.nickname, 'monopoly') : setJoining(item.code)}><b>＋</b><span>Присоединиться</span></button>)}
             </div>
           </li>)}
         </ul>}
@@ -154,6 +162,7 @@ export function MonopolyHub({room, city, create, join, busy, error}) {
         {error && !creating && <p role="alert" className="mp-error">{error}</p>}
       </section>
     </div>
+    {joining && <CaseDialog title="Войти в партию" onClose={() => setJoining(null)}><form className="mp-form" onSubmit={event => {event.preventDefault(); join(joining, new FormData(event.currentTarget).get('name'), 'monopoly'); setJoining(null)}}><label>Твоё имя<input name="name" maxLength={20} required autoFocus/></label><button className="mp-primary" disabled={busy}>Присоединиться</button></form></CaseDialog>}
     {creating && <CreateParty close={() => setCreating(false)} create={create} busy={busy} error={error}/>}
   </main>
 }
@@ -197,11 +206,12 @@ function RoomLobby({game, data, room, action, busy, toggleReady, managePlayer, l
   return <section className="mp-panel mp-lobby">
     <h1>{game.settings.title}</h1>
     <p>{RULES[game.settings.rules]} · {game.settings.seconds} с · {game.settings.public ? 'Открытая комната' : 'По коду'}</p>
-    <div className="mp-invite"><strong>{room.code}</strong>
+    {!game.settings.public && <div className="mp-invite"><strong>{room.code}</strong>
       {!room.seat && <button onClick={async () => {
         try {await navigator.clipboard.writeText(invite); setCopied(true)} catch {setCopied(false)}
       }}>{copied ? 'Ссылка скопирована' : 'Скопировать приглашение'}</button>}
     </div>
+    }
     <h2>Места {occupied} / {capacity}</h2>
     <ul className="mp-room-list mp-lobby-seats">
       <li><Avatar id={data.host_avatar} fallback={data.host_name.slice(0, 1)}/><strong>{data.host_name}</strong><small>Ведущий · готов</small></li>
