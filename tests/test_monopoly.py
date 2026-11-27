@@ -129,5 +129,33 @@ class MonopolyRulesTests(unittest.TestCase):
         self.act(0, 'pay')
         self.assertEqual((player['position'], player['cash'], self.game['phase']), (13, 5, 'buy'))
 
+    def test_multi_property_offer_and_cash_on_both_sides(self):
+        self.game['assets'] = {tile: {'owner': owner, 'level': level}
+                               for tile, owner, level in [('1', 0, 0), ('2', 0, 1), ('4', 1, 0)]}
+        self.act(0, 'offer', give_tiles=['1', '2'], take_tiles=['4'], give_cash=100, take_cash=40, target=1)
+        self.game['players'][0]['cash'] = 99
+        self.assertFalse(city.view(self.room, 'guest')['legal']['accept'])
+        with self.assertRaises(ValueError):
+            self.act(1, 'accept')
+        self.game['players'][0]['cash'] = 1200
+        self.act(1, 'accept')
+        self.assertEqual([self.game['assets'][tile]['owner'] for tile in ('1', '2', '4')], [1, 1, 0])
+        self.assertEqual([player['cash'] for player in self.game['players']], [1140, 1260])
+
+    def test_surrender_outside_my_turn_ends_two_player_game(self):
+        self.game['assets'] = {'2': {'owner': 1, 'level': 2}}
+        self.act(1, 'surrender')
+        self.assertEqual(self.game['phase'], 'finished')
+        self.assertEqual(self.game['winners'], [0])
+        self.assertTrue(self.game['players'][1]['resigned'])
+        self.assertNotIn('2', self.game['assets'])
+
+    def test_surrender_cancels_outstanding_offer(self):
+        self.game['assets'] = {'2': {'owner': 0, 'level': 0}}
+        self.act(0, 'offer', give_tiles=['2'], take_cash=100, target=1)
+        self.act(0, 'surrender')
+        self.assertIsNone(self.game['deal'])
+        self.assertEqual(self.game['winners'], [1])
+
     def test_bot_party_reaches_end(self):
         self.assertTrue(monopoly_check())

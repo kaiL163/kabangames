@@ -459,9 +459,13 @@ class MonopolyAction(Credentials):
     match_id: str = Field(max_length=40)
     rev: int = Field(ge=0)
     action: Literal['add_bot', 'remove_bot', 'start', 'roll', 'bail', 'release', 'buy', 'auction', 'bid', 'pass', 'end',
-                    'upgrade', 'sell', 'pay', 'bankrupt', 'offer', 'accept', 'decline', 'cancel', 'chat']
+                    'upgrade', 'sell', 'pay', 'bankrupt', 'surrender', 'offer', 'accept', 'decline', 'cancel', 'chat']
     tile: str | None = Field(default=None, max_length=2)
     take_tile: str | None = Field(default=None, max_length=2)
+    give_tiles: list[Annotated[str, Field(pattern=r'^\d{1,2}$')]] | None = Field(default=None, max_length=28)
+    take_tiles: list[Annotated[str, Field(pattern=r'^\d{1,2}$')]] = Field(default_factory=list, max_length=28)
+    give_cash: int = Field(default=0, ge=0, le=100_000)
+    take_cash: int = Field(default=0, ge=0, le=100_000)
     target: int | None = Field(default=None, ge=0, le=3)
     price: int | None = Field(default=None, ge=0, le=100_000)
     text: str = Field(default='', max_length=300)

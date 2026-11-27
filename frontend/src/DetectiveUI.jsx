@@ -1,11 +1,11 @@
 import React, {useEffect, useId, useRef} from 'react'
 import {createPortal} from 'react-dom'
 
-export function CaseDialog({title,children,onClose,wide=false}) {
+export function CaseDialog({title,children,onClose,wide=false,className=''}) {
  const ref=useRef(null)
  const titleId=useId()
  useEffect(()=>{const dialog=ref.current;dialog.showModal();return()=>{if(dialog.open)dialog.close()}},[])
- return createPortal(<dialog ref={ref} className={`case-dialog ${wide?'case-dialog-wide':''}`} aria-labelledby={titleId}
+ return createPortal(<dialog ref={ref} className={`case-dialog ${wide?'case-dialog-wide':''} ${className}`} aria-labelledby={titleId}
   onCancel={event => {event.preventDefault();onClose?.()}}
   onClick={event => {if(event.target===event.currentTarget)onClose?.()}}>
   <div className="cd-heading"><h2 id={titleId}>{title}</h2>
