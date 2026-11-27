@@ -107,11 +107,10 @@ function CreateParty({close, create, busy, error}) {
 
 export function MonopolyHub({room, data, city, create, join, onAction, toggleReady, managePlayer, leave, busy, error}) {
   const navigate = useNavigate()
-  const [joining, setJoining] = useState(null)
   useEffect(() => {
     if (room && city && city.phase !== 'lobby') navigate(roomPath(room.code), {replace:true})
   }, [room, city?.phase, navigate])
-  const {profile} = useAccount()
+  const {profile, loading: accountLoading} = useAccount()
   const [search] = useSearchParams()
   const [code, setCode] = useState(search.get('code')?.toUpperCase().slice(0, 4) || '')
   const [creating, setCreating] = useState(false)
@@ -142,7 +141,7 @@ export function MonopolyHub({room, data, city, create, join, onAction, toggleRea
             <div className="mp-waiting-title"><strong>{item.title}</strong><small>{RULES[item.rules]} · {item.seconds} с</small></div>
             <div className="mp-waiting-seats">
               {(item.participants || []).map((player, index) => <div className="mp-waiting-player" key={index}><Avatar id={player.avatar} fallback={player.name.slice(0, 1)}/><span>{player.name}</span></div>)}
-              {Array.from({length:item.free}, (_, index) => <button type="button" key={index} disabled={Boolean(room)} onClick={() => profile?.nickname ? join(item.code, profile.nickname, 'monopoly') : setJoining(item.code)}><b>＋</b><span>Присоединиться</span></button>)}
+              {Array.from({length:item.free}, (_, index) => <button type="button" key={index} disabled={Boolean(room) || busy || accountLoading} onClick={() => join(item.code, profile?.nickname || `Гость ${Math.floor(1000 + Math.random() * 9000)}`, 'monopoly')}><b>＋</b><span>Присоединиться</span></button>)}
             </div>
           </li>)}
         </ul>}
@@ -162,7 +161,7 @@ export function MonopolyHub({room, data, city, create, join, onAction, toggleRea
         {error && !creating && <p role="alert" className="mp-error">{error}</p>}
       </section>
     </div>
-    {joining && <CaseDialog title="Войти в партию" onClose={() => setJoining(null)}><form className="mp-form" onSubmit={event => {event.preventDefault(); join(joining, new FormData(event.currentTarget).get('name'), 'monopoly'); setJoining(null)}}><label>Твоё имя<input name="name" maxLength={20} required autoFocus/></label><button className="mp-primary" disabled={busy}>Присоединиться</button></form></CaseDialog>}
+
     {creating && <CreateParty close={() => setCreating(false)} create={create} busy={busy} error={error}/>}
   </main>
 }
@@ -217,10 +216,7 @@ function RoomLobby({game, data, room, action, busy, toggleReady, managePlayer, l
       <li><Avatar id={data.host_avatar} fallback={data.host_name.slice(0, 1)}/><strong>{data.host_name}</strong><small>Ведущий · готов</small></li>
       {data.players.map(player => <li key={player.id}>
         <div><Avatar id={player.avatar} fallback={player.name.slice(0, 1)}/><strong>{player.name}</strong><small>{player.ready ? 'Готов' : 'Ждём готовности'}{!player.connected && ' · отошёл'}</small></div>
-        {room.host && <div className="mp-inline">
-          <button disabled={busy} onClick={() => managePlayer(player, 'transfer')}>Передать ведение</button>
-          <button disabled={busy} onClick={() => managePlayer(player, 'kick')}>Исключить</button>
-        </div>}
+        {room.host && <details className="mp-lobby-player-menu"><summary aria-label={`Действия для ${player.name}`}>⋯</summary><div><button disabled={busy} onClick={() => managePlayer(player, 'transfer')}>Передать ведение</button><button disabled={busy} onClick={() => managePlayer(player, 'kick')}>Исключить</button></div></details>}
       </li>)}
       {Array.from({length:game.bots}, (_, i) => <li key={i}><strong>Бот {i + 1}</strong><small>Готов</small></li>)}
       {Array.from({length:capacity - occupied}, (_, i) => <li key={`free-${i}`}><small>Свободное место</small></li>)}

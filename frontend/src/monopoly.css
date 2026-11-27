@@ -211,3 +211,19 @@ body:has(.mp-live){overflow:hidden}
 .mp-tile-name{white-space:normal;overflow-wrap:anywhere;text-overflow:clip;max-height:3.2em}
 .mp-match .mp-action p{color:#263d44}
 @media(max-width:600px){.mp-board-center .isle-die{--die-size:34px}.mp-board-center .isle-dice{gap:15px;padding:5px}}
+
+/* Compact waiting rooms */
+.mp-room-list>li:has(>.mp-lobby){display:block;padding:8px 0}
+.mp-lobby{width:100%;padding:14px;border:0;background:transparent}
+.mp-lobby h1{font-size:18px;margin:0}
+.mp-lobby p{font-size:12px;margin:3px 0}
+.mp-lobby h2{font-size:12px;margin:8px 0 0}
+.mp-lobby .mp-lobby-seats{display:flex;flex-wrap:nowrap;gap:8px;margin:8px 0;overflow-x:auto}
+.mp-lobby .mp-lobby-seats li{position:relative;flex:0 0 88px;min-height:94px;padding:8px 4px;gap:2px;font-size:12px}
+.mp-lobby .mp-lobby-seats img{width:42px;height:42px}
+.mp-lobby .mp-lobby-seats small{font-size:10px}
+.mp-lobby>.mp-inline{gap:6px;flex-wrap:wrap}
+.mp-app .mp-lobby>.mp-inline button{min-height:30px;padding:4px 9px;font-size:12px}
+.mp-lobby-player-menu summary{cursor:pointer;list-style:none;padding:0 8px;border-radius:5px;background:#e6e9dc}
+.mp-lobby-player-menu>div{position:absolute;z-index:5;top:100%;left:0;display:grid;gap:4px;padding:6px;background:#fffef5;border:1px solid #c8d2c2;border-radius:8px;box-shadow:0 5px 14px #0002}
+.mp-app .mp-lobby-player-menu button{min-height:28px;font-size:11px;padding:4px 7px;white-space:nowrap}
