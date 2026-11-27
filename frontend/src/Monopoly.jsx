@@ -42,6 +42,18 @@ const PROPERTY_MARKS = {
 }
 const money = value => `${Number(value).toLocaleString('ru-RU')} ₭`
 const roomPath = code => `/lobby/${code}/game/monopoly`
+const KIND_LABELS = {start: 'Старт', event: 'Шанс', tax: 'Городской сбор', bonus: 'Премия', detention: 'Тюрьма',
+  inspection: 'Арест', rest: 'Парк'}
+const KIND_TEXT = {tax: 'Заплати в казну 80 ₭.', bonus: 'Получи из казны 65 ₭.'}
+const groupTiles = (game, group) => game.board.flatMap((tile, index) => tile.group === group ? [String(index)] : [])
+const ownsGroup = (game, owner, group) => groupTiles(game, group).every(id => game.assets[id]?.owner === owner)
+// Mirrors backend advance(): base rent x (2 for a full group, 1 otherwise) + 2 x base rent per upgrade.
+function rentFor(game, index) {
+  const tile = game.board[index]
+  const asset = game.assets[index]
+  if (!asset || !tile.rent) return null
+  return tile.rent * ((ownsGroup(game, asset.owner, tile.group) ? 2 : 1) + asset.level * 2)
+}
 const MODES = {
   classic: {label: 'Классика', note: '1 200 ₭ на старте и до 24 кругов. Спокойная партия с торговлей.',
     icon: 'M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm1.5 4.5h.01m7 0h.01M12 12h.01m-3.5 3.5h.01m7 0h.01'},
@@ -423,8 +435,10 @@ function Board({game, selected, onSelect, trade, controls, children}) {
       const side = row === 1 ? 'top' : row === 11 ? 'bottom' : column === 1 ? 'left' : 'right'
       const picked = trade ? trade.tiles.includes(String(index)) : selected === index
       const canTrade = asset && [game.me, trade?.partner].includes(asset.owner)
-      return <button key={index} type="button" className={`mp-tile mp-${tile.kind} mp-edge-${side}${index % 10 === 0 ? ' mp-corner' : ''}`} onClick={() => onSelect(index)}
-        aria-label={`${tile.name}${tile.price ? `, ${money(tile.price)}` : ''}`}
+      const rent = rentFor(game, index)
+      return <button key={index} type="button" className={`mp-tile mp-${tile.kind} mp-edge-${side}${index % 10 === 0 ? ' mp-corner' : ''}${asset ? ' is-owned' : ''}`}
+        onClick={event => onSelect(index, event.currentTarget)}
+        aria-label={`${tile.name}${asset ? `, владелец ${game.players[asset.owner].name}, аренда ${money(rent)}` : tile.price ? `, ${money(tile.price)}` : ''}`}
         aria-pressed={picked} disabled={Boolean(trade && !canTrade)}
         style={{gridRow:row, gridColumn:column, '--group':game.groups[tile.group]?.[1], '--owner':COLORS[asset?.owner]}}>
         <span className="mp-tile-face">
@@ -435,7 +449,9 @@ function Board({game, selected, onSelect, trade, controls, children}) {
           : <span className="mp-tile-icon" aria-hidden="true">{tile.icon}</span>}
         <span className="mp-tile-name">{tile.name}</span>
         </span>
-        {tile.price && <small className="mp-price">{tile.price}<span> ₭</span></small>}
+        {tile.price && (asset
+          ? <small className="mp-price is-owned" title={`Аренда · ${game.players[asset.owner].name}`}>{rent}<span> ₭</span></small>
+          : <small className="mp-price">{tile.price}<span> ₭</span></small>)}
         {asset?.level > 0 && <span className="mp-upgrades" aria-label={`Улучшений: ${asset.level}`}>◆ {asset.level}</span>}
         <span className="mp-tokens">{game.players.map((player, seat) =>
           player.position === index && !player.eliminated
@@ -472,34 +488,57 @@ function Clock({deadline}) {
 
 function Auction({game, action, busy}) {
   const {auction, legal} = game
-  const player = game.players[auction.leader]
+  const leader = game.players[auction.leader]
+  const cash = game.me === null ? 0 : game.players[game.me].cash
+  const quick = legal.bid ? [...new Set([legal.bid, legal.bid + 50, legal.bid + 100])].filter(price => price <= cash) : []
+  const tile = game.board[auction.tile]
   return <section className="mp-panel mp-action" aria-label="Аукцион">
-    <h2>Аукцион <Clock deadline={game.deadline}/></h2>
-    <strong>{game.board[auction.tile].name}</strong>
-    <p>{player ? `${player.name} · ${money(auction.price)}` : `Начальная цена ${money(auction.price)}`}</p>
-    {legal.bid ? <form className="mp-form" onSubmit={event => {
-      event.preventDefault()
-      action('bid', {price:Number(new FormData(event.currentTarget).get('price'))})
-    }}>
-      <label>Ставка<input key={legal.bid} name="price" type="number" min={legal.bid} max={game.players[game.me].cash}
-        step="1" required defaultValue={legal.bid}/></label>
-      <div className="mp-inline"><button className="mp-primary" disabled={busy}>Поставить</button>
-        <button type="button" disabled={busy} onClick={() => action('pass')}>Пас</button></div>
-    </form> : <p>Ждём ставки участников.</p>}
+    <h2>Аукцион: {tile.name} <Clock deadline={game.deadline}/></h2>
+    <p className="mp-action-hint">{leader
+      ? `Лидирует ${auction.leader === game.me ? 'твоя ставка' : leader.name} — ${money(auction.price)}`
+      : `Стартовая цена ${money(auction.price)}. Первая ставка забирает лидерство.`}</p>
+    {legal.bid ? <>
+      <div className="mp-choice">{quick.map(price => <button key={price} className={price === legal.bid ? 'mp-primary' : undefined}
+        disabled={busy} onClick={() => action('bid', {price})}>Ставлю {money(price)}</button>)}
+        <button disabled={busy} onClick={() => action('pass')}>Пас</button></div>
+      <form className="mp-bid-form" onSubmit={event => {
+        event.preventDefault()
+        action('bid', {price: Number(new FormData(event.currentTarget).get('price'))})
+      }}>
+        <label>Своя ставка<input key={legal.bid} name="price" type="number" min={legal.bid} max={cash}
+          step="1" required defaultValue={legal.bid} inputMode="numeric"/></label>
+        <button disabled={busy}>Поставить</button>
+      </form>
+    </> : <p className="mp-action-hint">{auction.leader === game.me ? 'Твоя ставка лидирует — ждём соперников.'
+      : 'Ты не участвуешь в торгах: спасовал или не хватает денег.'}</p>}
   </section>
+}
+
+function TradeItems({game, cash, tiles}) {
+  if (!cash && !tiles.length) return <span className="mp-trade-empty">ничего</span>
+  return <span className="mp-trade-items">
+    {cash > 0 && <span className="mp-trade-chip">{money(cash)}</span>}
+    {tiles.map(tile => <span key={tile} className="mp-trade-chip" style={{'--group': game.groups[game.board[tile].group]?.[1]}}>
+      {game.board[tile].name}</span>)}
+  </span>
 }
 
 function TradeOffer({game, action, busy}) {
   const {deal, legal} = game
-  const sides = [[deal.seller, deal.give_cash, deal.give_tiles], [deal.buyer, deal.take_cash, deal.take_tiles]]
+  const seller = game.me === deal.seller
+  const other = game.players[seller ? deal.buyer : deal.seller].name
+  const incoming = seller ? [deal.take_cash, deal.take_tiles] : [deal.give_cash, deal.give_tiles]
+  const outgoing = seller ? [deal.give_cash, deal.give_tiles] : [deal.take_cash, deal.take_tiles]
   return <section className="mp-panel mp-action mp-trade-offer">
-    <h2>Предложение обмена</h2>
-    <dl>{sides.map(([seat, cash, tiles]) => <div key={seat}>
-      <dt>{game.players[seat].name} отдаёт</dt>
-      <dd>{money(cash)}{tiles.map(tile => ` · ${game.board[tile].name}`)}</dd>
-    </div>)}</dl>
-    <div className="mp-inline">
-      {legal.decline && <><button disabled={busy || !legal.accept} onClick={() => action('accept')}>Принять</button>
+    <h2>{seller ? `Обмен с ${other}` : `${other} предлагает обмен`}</h2>
+    <dl>
+      <div><dt>Ты получаешь</dt><dd><TradeItems game={game} cash={incoming[0]} tiles={incoming[1]}/></dd></div>
+      <div><dt>Ты отдаёшь</dt><dd><TradeItems game={game} cash={outgoing[0]} tiles={outgoing[1]}/></dd></div>
+    </dl>
+    {seller && <p className="mp-action-hint">Ждём ответа. Предложение можно отозвать.</p>}
+    {legal.decline && !legal.accept && <p className="mp-action-hint">Принять получится после покупки, аукциона или оплаты долга — и если у обоих хватает денег.</p>}
+    <div className="mp-choice">
+      {legal.decline && <><button className="mp-primary" disabled={busy || !legal.accept} onClick={() => action('accept')}>Принять</button>
         <button disabled={busy} onClick={() => action('decline')}>Отклонить</button></>}
       {legal.cancel && <button disabled={busy} onClick={() => action('cancel')}>Отозвать</button>}
     </div>
@@ -525,9 +564,9 @@ function TradeComposer({game, partner, busy, action, close, error}) {
       if (accepted) close()
     }}>
       <div className="mp-form-pair">
-        <label>Ты отдаёшь ₭<input type="number" min="0" max={game.players[game.me].cash} step="1"
+        <label>Ты доплачиваешь · у тебя {money(game.players[game.me].cash)}<input type="number" min="0" max={game.players[game.me].cash} step="1"
           inputMode="numeric" placeholder="0" value={give} onChange={event => setGive(event.target.value)}/></label>
-        <label>Ты получаешь ₭<input type="number" min="0" max={game.players[partner].cash} step="1"
+        <label>Просишь доплату · у соперника {money(game.players[partner].cash)}<input type="number" min="0" max={game.players[partner].cash} step="1"
           inputMode="numeric" placeholder="0" value={take} onChange={event => setTake(event.target.value)}/></label>
       </div>
       <div className="mp-trade-columns">
@@ -548,61 +587,154 @@ function TradeComposer({game, partner, busy, action, close, error}) {
   </CaseDialog>
 }
 
-function Actions({game, busy, action, onSelect}) {
-  const {legal, phase} = game
-  const myTurn = game.me === game.active
-  if (phase === 'auction') return <Auction game={game} busy={busy} action={action}/>
-  const active = game.players[game.active]
-  const tile = game.board[active.position]
-  return <section className="mp-panel mp-action">
-    <h2>{phase === 'finished' ? 'Итоги' : myTurn ? 'Твой ход!' : `Ходит ${active.name}`} <Clock deadline={game.deadline}/></h2>
-    {phase !== 'finished' && <p className="mp-action-hint">{myTurn
-      ? legal.roll ? 'Кабаны болеют за тебя!' : phase === 'buy' ? 'Решай: купить или выставить на аукцион.' : 'Сделай ход до конца таймера.'
-      : 'Пока можно изучить поле и подготовить обмен.'}</p>}
-    {phase === 'finished' && <p>{game.winners.length > 1 ? 'Ничья. ' : 'Победа. '}{game.winners.map(seat => game.players[seat].name).join(', ')}</p>}
-    {legal.roll && <button className="mp-primary" disabled={busy} onClick={() => action('roll')}>Бросить кубики</button>}
-    {legal.release && <button disabled={busy} onClick={() => action('release')}>Использовать карту освобождения</button>}
-    {legal.bail && <button disabled={busy} onClick={() => action('bail')}>Выйти из тюрьмы за {money(game.bail)}</button>}
-    {myTurn && phase === 'buy' && <>
-      <p><strong>{tile.name}</strong> · аренда {money(tile.rent)}</p>
-      <div className="mp-inline">
-        <button className="mp-primary" disabled={busy || !legal.buy} onClick={() => action('buy')}>Купить за {money(tile.price)}</button>
-        <button disabled={busy} onClick={() => action('auction')}>На аукцион</button>
-      </div>
-    </>}
-    {myTurn && phase === 'debt' && <div className="mp-offer">
-      <strong>К оплате {money(game.debt.amount)}</strong>
-      <p>Продай объекты банку, чтобы собрать нужную сумму.</p>
-      <div className="mp-inline">
-        <button disabled={busy || !legal.pay} onClick={() => action('pay')}>Оплатить долг</button>
-        <button disabled={busy || !legal.bankrupt} onClick={() => {
-          if (window.confirm('Объявить банкротство и завершить участие?')) action('bankrupt')
-        }}>Банкротство</button>
-      </div>
-    </div>}
-
+function Results({game, leave, busy}) {
+  const ranking = game.players.map((player, seat) => ({...player, seat})).sort((a, b) => b.worth - a.worth)
+  return <section className="mp-panel mp-action mp-results">
+    <h2>{game.winners.length > 1 ? 'Ничья!' : `Победа: ${game.players[game.winners[0]]?.name ?? '—'}`}</h2>
+    <p className="mp-action-hint">Итог по капиталу: деньги плюс стоимость объектов и улучшений.</p>
+    <ol>{ranking.map(player => <li key={player.seat} className={game.winners.includes(player.seat) ? 'is-winner' : undefined}>
+      <i style={{background: COLORS[player.seat]}}/><span>{player.name}{player.seat === game.me ? ' · ты' : ''}</span>
+      <b>{player.eliminated ? (player.resigned ? 'сдался' : 'банкрот') : money(player.worth)}</b>
+    </li>)}</ol>
+    <div className="mp-choice"><button className="mp-primary" disabled={busy} onClick={leave}>В меню партий</button></div>
   </section>
 }
 
-function Asset({game, selected, close, action, busy}) {
+function Actions({game, busy, action, leave}) {
+  const {legal, phase} = game
+  const [confirmBankrupt, setConfirmBankrupt] = useState(false)
+  const myTurn = game.me === game.active
+  if (phase === 'finished') return <Results game={game} leave={leave} busy={busy}/>
+  if (phase === 'auction') return <Auction game={game} busy={busy} action={action}/>
+  const active = game.players[game.active]
+  const me = game.me === null ? null : game.players[game.me]
+  const tile = game.board[active.position]
+  const clock = <Clock deadline={game.deadline}/>
+  if (!myTurn) return <section className="mp-panel mp-action">
+    <h2>Ходит {active.name} {clock}</h2>
+    <p className="mp-action-hint">{me?.eliminated ? 'Ты выбыл из партии. Можно досмотреть игру или выйти в меню.'
+      : me ? 'Пока можно изучить поле или предложить обмен через карточку игрока.' : 'Ты наблюдаешь за партией.'}</p>
+  </section>
+  if (phase === 'buy') return <section className="mp-panel mp-action mp-decision">
+    <h2>Покупаем {tile.name}? {clock}</h2>
+    <p className="mp-action-hint">Если откажешься, объект уйдёт на общий аукцион. Базовая аренда {money(tile.rent)},
+      с полной группой — {money(tile.rent * 2)}.</p>
+    <div className="mp-choice">
+      <button className="mp-primary" disabled={busy || !legal.buy} onClick={() => action('buy')}>Купить за {money(tile.price)}</button>
+      <button disabled={busy} onClick={() => action('auction')}>На аукцион</button>
+    </div>
+    {!legal.buy && <p className="mp-action-hint">Не хватает {money(tile.price - me.cash)} — выставь объект на аукцион.</p>}
+  </section>
+  if (phase === 'debt') return <section className="mp-panel mp-action mp-decision is-danger">
+    <h2>Нужно заплатить {money(game.debt.amount)} {clock}</h2>
+    {legal.pay ? <p className="mp-action-hint">Денег хватает — оплати долг, чтобы продолжить.</p>
+      : <p className="mp-action-hint">Не хватает {money(game.debt.amount - me.cash)}. Нажми на свою улицу на поле и продай её банку.</p>}
+    {confirmBankrupt ? <>
+      <p className="mp-action-hint"><strong>Точно сдаёшься?</strong> Деньги и объекты перейдут кредитору, ты выбудешь из партии.</p>
+      <div className="mp-choice">
+        <button className="mp-danger" disabled={busy} onClick={() => action('bankrupt')}>Да, банкротство</button>
+        <button disabled={busy} onClick={() => setConfirmBankrupt(false)}>Отмена</button>
+      </div>
+    </> : <div className="mp-choice">
+      <button className="mp-primary" disabled={busy || !legal.pay} onClick={() => action('pay')}>Оплатить долг</button>
+      <button disabled={busy || !legal.bankrupt} onClick={() => setConfirmBankrupt(true)}>Банкротство</button>
+    </div>}
+  </section>
+  return <section className="mp-panel mp-action">
+    <h2>Твой ход! {clock}</h2>
+    <p className="mp-action-hint">{me.detained
+      ? `Ты в тюрьме. Выбрось дубль, заплати ${money(game.bail)}${legal.release ? ' или используй карту освобождения' : ''}.`
+      : legal.roll ? 'Кабаны болеют за тебя!' : 'Можно улучшить объекты или завершить ход.'}</p>
+    <div className="mp-choice">
+      {legal.roll && <button className="mp-primary" disabled={busy} onClick={() => action('roll')}>Бросить кубики</button>}
+      {legal.release && <button disabled={busy} onClick={() => action('release')}>Карта освобождения</button>}
+      {legal.bail && <button disabled={busy} onClick={() => action('bail')}>Выйти за {money(game.bail)}</button>}
+      {legal.end && <button className={legal.roll ? undefined : 'mp-primary'} disabled={busy} onClick={() => action('end')}>Завершить ход</button>}
+    </div>
+  </section>
+}
+
+const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high))
+
+// Card next to the clicked tile (a bottom sheet on phones). Closes on Escape, the × button or a click outside.
+function TileCard({game, selected, anchor, close, action, busy}) {
+  const card = useRef(null)
+  const closeRef = useRef(close)
+  closeRef.current = close
+  const [place, setPlace] = useState(null)
   const tile = game.board[selected]
   const asset = game.assets[selected]
   const id = String(selected)
   const {legal} = game
-  return <aside className="mp-asset-card" role="dialog" aria-label={tile.name}>
-    <div className="mp-asset-heading"><strong>{tile.name}</strong><button type="button" onClick={close} aria-label="Закрыть">×</button></div>
-    <div className="mp-form">
-      {tile.price ? <>
-        <p>{game.groups[tile.group][0]} · цена {money(tile.price)} · базовая аренда {money(tile.rent)}</p>
-        <p>{asset ? `Владелец: ${game.players[asset.owner].name}. Улучшений: ${asset.level} из 3.` : 'Свободный объект.'}</p>
-        <div className="mp-inline">
-          {legal.upgrade?.includes(id) && <button disabled={busy} onClick={() => action('upgrade',{tile:id})}>Улучшить за {money(tile.upgrade)}</button>}
-          {legal.sell?.includes(id) && <button disabled={busy} onClick={() => action('sell',{tile:id})}>
-            Продать за {money(Math.floor((tile.price + asset.level * tile.upgrade) / 2))}
-          </button>}
-        </div>
-      </> : <p>{tile.description ?? {tax:'Городской сбор — 80 ₭.', bonus:'Премия — 65 ₭.'}[tile.kind]}</p>}
-    </div>
+  const group = game.groups[tile.group]
+  useLayoutEffect(() => {
+    function position() {
+      if (!anchor?.isConnected || !card.current || matchMedia('(max-width: 600px)').matches) return setPlace(null)
+      const a = anchor.getBoundingClientRect()
+      const c = card.current.getBoundingClientRect()
+      const gap = 8
+      let left = a.right + gap
+      let top = a.top
+      if (innerWidth - a.right < c.width + gap) {
+        if (a.left >= c.width + gap) left = a.left - c.width - gap
+        else {
+          left = a.left
+          top = innerHeight - a.bottom >= c.height + gap ? a.bottom + gap : a.top - c.height - gap
+        }
+      }
+      setPlace({left: clamp(left, 8, innerWidth - c.width - 8), top: clamp(top, 8, innerHeight - c.height - 8)})
+    }
+    position()
+    addEventListener('resize', position)
+    return () => removeEventListener('resize', position)
+  }, [anchor, selected, game.rev])
+  useEffect(() => {
+    const onKey = event => { if (event.key === 'Escape') closeRef.current() }
+    // A click on another tile is handled by that tile, which switches the card instead of closing it.
+    const onDown = event => {
+      if (!card.current?.contains(event.target) && !event.target.closest?.('.mp-tile')) closeRef.current()
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onDown)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onDown)
+    }
+  }, [])
+  const owner = asset ? game.players[asset.owner] : null
+  const inGroup = tile.group ? groupTiles(game, tile.group) : []
+  const ownedInGroup = asset ? inGroup.filter(tileId => game.assets[tileId]?.owner === asset.owner).length : 0
+  const current = !asset ? -1 : asset.level ? asset.level + 1 : ownedInGroup === inGroup.length ? 1 : 0
+  const rows = tile.rent ? [['Базовая аренда', 1], ['Вся группа', 2], ['1 улучшение', 4], ['2 улучшения', 6], ['3 улучшения', 8]] : []
+  const sale = tile.price ? Math.floor((tile.price + (asset?.level ?? 0) * tile.upgrade) / 2) : 0
+  const mine = asset && asset.owner === game.me
+  return <aside ref={card} className={`mp-tile-card${place ? ' is-floating' : ''}`} role="dialog" aria-label={tile.name}
+    style={{'--group': group?.[1] ?? '#58685d', ...(place ?? {})}}>
+    <header>
+      <div><strong>{tile.name}</strong><small>{group?.[0]
+        ?? (KIND_LABELS[tile.kind] && KIND_LABELS[tile.kind] !== tile.name ? KIND_LABELS[tile.kind] : 'Особая клетка')}</small></div>
+      <button type="button" onClick={close} aria-label="Закрыть">×</button>
+    </header>
+    {tile.price ? <div className="mp-tile-card-body">
+      <p>Аренда растёт, если собрать всю группу ({inGroup.length} {inGroup.length === 2 ? 'объекта' : 'объектов'}),
+        и с каждым улучшением.</p>
+      <dl className="mp-rent-table">{rows.map(([label, factor], index) => <div key={label} className={index === current ? 'is-current' : undefined}>
+        <dt>{label}</dt><dd>{money(tile.rent * factor)}</dd></div>)}</dl>
+      <dl className="mp-rent-table">
+        <div><dt>Стоимость</dt><dd>{money(tile.price)}</dd></div>
+        <div><dt>Улучшение</dt><dd>{money(tile.upgrade)}</dd></div>
+        <div><dt>Продажа банку</dt><dd>{money(sale)}</dd></div>
+      </dl>
+      <p className="mp-tile-owner">{owner
+        ? <><i style={{background: COLORS[asset.owner]}}/>{mine ? 'Твой объект' : `Владелец: ${owner.name}`} · улучшений {asset.level} из 3 · группа {ownedInGroup}/{inGroup.length}</>
+        : 'Свободный объект'}</p>
+      {(legal.upgrade?.includes(id) || legal.sell?.includes(id)) ? <div className="mp-choice">
+        {legal.upgrade?.includes(id) && <button className="mp-primary" disabled={busy} onClick={() => action('upgrade', {tile: id})}>Улучшить за {money(tile.upgrade)}</button>}
+        {legal.sell?.includes(id) && <button disabled={busy} onClick={() => action('sell', {tile: id})}>Продать за {money(sale)}</button>}
+      </div> : mine && <p className="mp-action-hint">{asset.level >= 3 ? 'Улучшено до максимума.'
+        : ownedInGroup < inGroup.length ? 'Собери всю группу, чтобы улучшать объект.'
+        : 'Улучшать и продавать можно в свой ход.'}</p>}
+    </div> : <div className="mp-tile-card-body"><p>{tile.description ?? KIND_TEXT[tile.kind]}</p></div>}
   </aside>
 }
 
@@ -642,11 +774,17 @@ function Feed({game, busy, action}) {
 
 export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, busy, leave, error}) {
   const [selected, setSelected] = useState(null)
+  const [anchor, setAnchor] = useState(null)
   const [rules, setRules] = useState(false)
   const [playerMenu, setPlayerMenu] = useState(null)
   const [partner, setPartner] = useState(null)
   const [confirmSurrender, setConfirmSurrender] = useState(false)
+  const [confirmLeave, setConfirmLeave] = useState(false)
   const playersPanel = useRef(null)
+  const selectTile = (index, element) => {
+    setSelected(current => current === index ? null : index)
+    setAnchor(element ?? null)
+  }
   useEffect(() => {
     if (playerMenu === null) return
     function closeOutside(event) {
@@ -665,6 +803,7 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
   const game = data?.monopoly
   if (!game) return <main className="mp-app"><p role="status">Подключаемся к партии…</p></main>
   const action = (name, fields) => onAction({action:name, match_id:game.id, rev:game.rev, ...fields})
+  const playing = game.me !== null && !game.players?.[game.me]?.eliminated && game.phase !== 'finished'
   return <main className={`mp-app${game.phase !== 'lobby' ? ' mp-live' : ''}`}>
     {game.phase === 'lobby' && <Nav room={room} city={game}/>}
     {error && <p className="mp-error" role="alert">{error}</p>}
@@ -672,7 +811,8 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
       <RoomLobby {...{game, data, room, action, busy, toggleReady, managePlayer, leave}}/></section>
       : <>
         <div className="mp-match-title"><h1>Kaban Monopoly</h1><div className="mp-inline">
-          <button onClick={() => setRules(true)}>Правила</button><button onClick={leave}>Выйти</button>
+          <button onClick={() => setRules(true)}>Правила</button>
+          <button onClick={() => playing ? setConfirmLeave(true) : leave()}>Выйти</button>
         </div></div>
         <div className="mp-match">
           <section ref={playersPanel} className="mp-player-panel" aria-label="Игроки">
@@ -699,8 +839,8 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
             </ul>
             <div className="mp-camera"><CameraStrip/></div>
           </section>
-          <div className="mp-table"><Board key={game.id} game={game} selected={selected} onSelect={setSelected} controls={<>
-            <Actions {...{game, busy, action}} onSelect={setSelected}/>
+          <div className="mp-table"><Board key={game.id} game={game} selected={selected} onSelect={selectTile} controls={<>
+            <Actions {...{game, busy, action, leave}}/>
             {game.deal && [game.deal.seller,game.deal.buyer].includes(game.me) && <TradeOffer {...{game, busy, action}}/>}
           </>}>
             <Feed {...{game, busy, action}}/>
@@ -708,17 +848,26 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
         </div>
         {partner !== null && game.phase !== 'finished' && <TradeComposer key={partner} {...{game, partner, busy, action, error}}
           close={() => setPartner(null)}/>}
-        {confirmSurrender && game.legal.surrender && <CaseDialog title="Сдаться?" onClose={() => setConfirmSurrender(false)}>
-          <div className="mp-form"><p>Ты выбываешь из партии. Остальные игроки продолжат игру.</p>
-            <button className="mp-primary" disabled={busy} onClick={async () => {
+        {confirmSurrender && game.legal.surrender && <CaseDialog title="Сдаться?" onClose={() => setConfirmSurrender(false)} className="mp-dialog">
+          <p>Ты выбываешь из партии. Деньги и объекты уйдут в банк, а если ты сейчас должен игроку — ему. Остальные продолжат игру.</p>
+          <div className="mp-choice">
+            <button className="mp-danger" disabled={busy} onClick={async () => {
               if (await action('surrender')) setConfirmSurrender(false)
             }}>Подтвердить сдачу</button>
+            <button disabled={busy} onClick={() => setConfirmSurrender(false)}>Играть дальше</button>
           </div>
         </CaseDialog>}
-        {selected !== null && <Asset {...{game, selected, busy}} action={async (...args) => {
+        {confirmLeave && <CaseDialog title="Выйти из партии?" onClose={() => setConfirmLeave(false)} className="mp-dialog">
+          <p>Твоё место займёт бот, и вернуться в эту партию не получится.</p>
+          <div className="mp-choice">
+            <button className="mp-danger" disabled={busy} onClick={() => {setConfirmLeave(false); leave()}}>Выйти</button>
+            <button disabled={busy} onClick={() => setConfirmLeave(false)}>Остаться</button>
+          </div>
+        </CaseDialog>}
+        {selected !== null && <TileCard key={selected} {...{game, selected, anchor, busy}} action={async (...args) => {
           if (await action(...args)) setSelected(null)
         }} close={() => setSelected(null)}/>}
-        {rules && <CaseDialog title="Правила города" onClose={() => setRules(false)}>
+        {rules && <CaseDialog title="Правила города" onClose={() => setRules(false)} className="mp-dialog">
           <p>Бросай два кубика. Дубль даёт следующий ход подряд, а третий дубль отправляет в тюрьму. Свободный объект можно купить или отправить на общий аукцион. Чужой объект требует аренду.</p>
           <p>Собери группу, чтобы удвоить базовую аренду и открыть до трёх улучшений на каждом объекте. Открой меню другого игрока, чтобы предложить обмен.</p>
           <p>Если не хватает на платёж, продай имущество. При банкротстве кредитор получает оставшиеся активы. Побеждает последний действующий игрок или самый богатый к лимиту ходов. Равный капитал означает ничью.</p>

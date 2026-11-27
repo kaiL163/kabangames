@@ -5,9 +5,10 @@
 .mp-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--mp-line);padding:9px 0 14px;margin-bottom:18px}
 .mp-nav>div,.mp-inline{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .mp-nav a{color:var(--mp-green);font-size:13px;font-weight:800;padding:5px;text-decoration:none}
-.mp-nav a:hover{text-decoration:underline}
+.mp-nav a{border-radius:8px;transition:background .15s}
+.mp-nav a:hover{background:#e6e9da}
 .mp-nav .mp-brand{font-weight:900;letter-spacing:.12em}
-.mp-app button:not(.mp-tile),.mp-form button,.mp-primary{font:inherit;font-weight:750;min-height:39px;border:1px solid #a9b9a9;background:#f9f8ea;color:#274638;padding:7px 12px;border-radius:9px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.mp-app button:where(:not(.mp-tile)),.mp-form button,.mp-primary{font:inherit;font-weight:750;min-height:39px;border:1px solid #a9b9a9;background:#f9f8ea;color:#274638;padding:7px 12px;border-radius:9px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .mp-app .mp-primary,.mp-form .mp-primary{background:#214c3c;color:#fff8db;border-color:#214c3c}
 .mp-app button:not(:disabled):hover,.mp-form button:not(:disabled):hover,.mp-primary:hover{filter:brightness(.94)}
 .mp-app button:disabled,.mp-form button:disabled{cursor:default;opacity:.5}
@@ -170,10 +171,23 @@ body:has(.mp-live){overflow:hidden}
 }
 
 /* Property details */
-.mp-asset-card{position:fixed;z-index:100;right:18px;top:60px;width:min(290px,calc(100vw - 24px));padding:16px;background:#f8f7ee;color:#18303a;border-radius:12px;box-shadow:0 8px 30px #0006}
-.mp-asset-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:17px}
-.mp-asset-card p{margin:8px 0}
-@media(max-width:600px){.mp-asset-card{top:auto;bottom:12px;right:12px}}
+.mp-tile-card{position:fixed;z-index:100;right:18px;bottom:18px;width:min(300px,calc(100vw - 24px));max-height:calc(100vh - 16px);overflow:auto;background:#f8f7ee;color:#18303a;border-radius:12px;box-shadow:0 10px 34px #0008}
+.mp-tile-card.is-floating{right:auto;bottom:auto}
+.mp-tile-card header{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:12px 14px;background:var(--group);color:#fff}
+.mp-tile-card header strong{display:block;font-size:17px;line-height:1.2;text-shadow:0 1px 2px #0004}
+.mp-tile-card header small{display:block;margin-top:2px;font-size:12px;opacity:.9}
+.mp-app .mp-tile-card header button{flex:none;min-height:28px;width:28px;padding:0;border:0;border-radius:7px;background:#ffffff30;color:#fff;font-size:18px}
+.mp-tile-card-body{display:grid;gap:10px;padding:12px 14px 14px}
+.mp-app .mp-tile-card-body p{font-size:13px;color:#3d5059}
+.mp-rent-table{display:grid;margin:0;padding-top:8px;border-top:1px solid #e1dfcf}
+.mp-rent-table:first-of-type{border-top:0;padding-top:0}
+.mp-rent-table div{display:flex;justify-content:space-between;gap:12px;padding:3px 6px;border-radius:6px;font-size:13px}
+.mp-rent-table dt{color:#4b5d66}
+.mp-rent-table dd{margin:0;font-weight:800}
+.mp-rent-table .is-current{background:color-mix(in srgb,var(--group) 20%,white)}
+.mp-app .mp-tile-owner{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-weight:650}
+.mp-tile-owner i{width:10px;height:10px;border-radius:50%}
+@media(max-width:600px){.mp-tile-card{left:12px;right:12px;bottom:12px;width:auto}}
 
 /* Readable property labels and dice on the city board */
 .mp-board-center .isle-die{--die-size:clamp(42px,7cqw,56px)}
@@ -193,8 +207,8 @@ body:has(.mp-live){overflow:hidden}
 .mp-card{background:#fcf9ee;border:1px solid var(--mp-line);border-radius:14px;padding:18px 20px;min-width:0;box-shadow:0 1px 2px #26362f0f}
 .mp-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
 .mp-app .mp-card-head h2{font-size:18px}
-.mp-card-head a{font-size:12px;font-weight:600;color:var(--mp-muted);text-decoration:underline dotted;text-underline-offset:3px}
-/* "button" in these selectors outweighs the generic .mp-app button:not(.mp-tile) rule */
+.mp-card-head a{padding:4px 9px;border-radius:99px;background:#eceadb;font-size:12px;font-weight:700;color:var(--mp-muted);text-decoration:none}
+.mp-card-head a:hover{background:#e0e5cf;color:var(--mp-green)}
 .mp-app button.mp-accent,.mp-app .mp-hero .mp-primary{background:#edc875;border-color:#edc875;color:#203a2f}
 .mp-app .mp-hero .mp-primary{min-height:44px;padding-inline:20px}
 .mp-face{--face:64px;--ring:transparent;position:relative;display:grid;place-items:center;flex:none;width:var(--face);height:var(--face);border-radius:50%;background:#e5e8d6;color:#26362f;font-weight:800;font-size:calc(var(--face) * .38);line-height:1;box-shadow:0 0 0 3px var(--ring)}
@@ -345,7 +359,45 @@ body:has(.mp-live){overflow:hidden}
 .mp-players li:has(.mp-player-out){opacity:.6}
 .mp-board-center .mp-action h2{font-size:clamp(14px,3.2cqw,26px)}
 .mp-match .mp-action .mp-action-hint{margin-top:-5px;font-size:clamp(10px,1.6cqw,14px);color:#62757a}
+.mp-app .mp-player-card:disabled{opacity:1;cursor:default}
 .mp-match .mp-feed{background:transparent;border-color:transparent}
+
+/* Decision windows in the centre of the board */
+.mp-choice{display:flex;flex-wrap:wrap;gap:8px}
+.mp-choice>button{flex:1 1 110px}
+.mp-app .mp-danger,.mp-dialog .mp-danger{background:#b8432f;border-color:#b8432f;color:#fff}
+.mp-match .mp-decision{border-top:4px solid #217760}
+.mp-match .mp-decision.is-danger{border-top-color:#b8432f}
+.mp-match .mp-action h2{gap:10px}
+.mp-match .mp-action .mp-choice>button{min-height:clamp(32px,5cqw,46px)}
+.mp-match .mp-action .mp-choice>button:not(.mp-primary):not(.mp-danger){background:#ebeae0;border-color:#ebeae0;color:#2c434b}
+.mp-bid-form{display:flex;align-items:flex-end;gap:8px}
+.mp-bid-form label{display:grid;flex:1;gap:3px;font-size:12px;font-weight:700;color:#4b5d66}
+.mp-bid-form input{min-height:36px;padding:6px 8px;border:1px solid #c4cbbd;border-radius:8px;background:#fff;font:inherit;color:#253e33}
+.mp-trade-offer dl{display:grid;gap:6px}
+.mp-trade-offer dl div{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:8px}
+.mp-trade-offer dt{font-size:12px;font-weight:800;color:#4b5d66;white-space:nowrap}
+.mp-trade-offer dd{margin:0}
+.mp-trade-items{display:flex;flex-wrap:wrap;gap:4px}
+.mp-trade-chip{padding:2px 8px;border-radius:99px;background:#ebeae0;border-left:4px solid var(--group,#8a9488);font-size:12px;font-weight:700}
+.mp-trade-empty{font-size:12px;color:#7a8a8f}
+.mp-results ol{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.mp-results li{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:#efeee4}
+.mp-results li.is-winner{background:#fbefc8;font-weight:800}
+.mp-results li i{width:10px;height:10px;flex:none;border-radius:50%}
+.mp-results li span{flex:1;min-width:0;overflow-wrap:anywhere}
+/* Owned tiles: the price strip turns into the owner's colour and shows the current rent */
+.mp-tile .mp-price.is-owned{background:var(--owner);color:#fff;text-shadow:0 1px 1px #0005}
+.mp-tile.is-owned{box-shadow:inset 0 0 0 2px var(--owner)}
+
+/* Monopoly dialogs are rendered outside .mp-app, so they carry their own button styles */
+.case-dialog.mp-dialog{width:min(520px,calc(100vw - 24px))}
+.mp-dialog p{line-height:1.5}
+.mp-dialog .mp-choice{margin-top:16px}
+.mp-dialog .mp-choice>button{min-height:42px;padding:8px 16px;border:1px solid #b9c2b3;border-radius:9px;background:#f4f3e8;color:#274638;font:inherit;font-weight:750;cursor:pointer}
+.mp-dialog .mp-choice>button.mp-danger{border-color:#b8432f;background:#b8432f;color:#fff}
+.mp-dialog .mp-choice>button:not(:disabled):hover{filter:brightness(.95)}
+.mp-dialog .mp-choice>button:disabled{opacity:.5;cursor:default}
 .mp-match .mp-feed form input{background:#1b3242;border-color:#3e5a6c;color:#eef5f9}
 
 @media(max-width:900px){
