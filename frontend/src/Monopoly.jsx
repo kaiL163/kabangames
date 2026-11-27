@@ -226,15 +226,15 @@ function RoomLobby({game, data, room, action, busy, toggleReady, managePlayer, l
 }
 
 function tilePosition(index) {
-  if (index <= 10) return [11, 11 - index]
-  if (index <= 20) return [21 - index, 1]
-  if (index <= 30) return [1, index - 19]
-  return [index - 29, 11]
+  if (index <= 10) return [1, index + 1]
+  if (index <= 20) return [index - 9, 11]
+  if (index <= 30) return [11, 31 - index]
+  return [41 - index, 1]
 }
 
-function Board({game, selected, onSelect, trade, children}) {
+function Board({game, selected, onSelect, trade, controls, children}) {
   const active = game.players[game.active]
-  const [joinedTurn] = useState(game.dice ? game.turn : null)
+  const [joinedRoll] = useState(game.dice ? game.last_roll : null)
   const activeTile = game.board[active.position]
   const board = useRef(null)
   const previousPositions = useRef(game.players.map(player => player.position))
@@ -263,18 +263,21 @@ function Board({game, selected, onSelect, trade, children}) {
     {game.board.map((tile, index) => {
       const [row, column] = tilePosition(index)
       const asset = game.assets[index]
+      const side = row === 1 ? 'top' : row === 11 ? 'bottom' : column === 1 ? 'left' : 'right'
       const picked = trade ? trade.tiles.includes(String(index)) : selected === index
       const canTrade = asset && [game.me, trade?.partner].includes(asset.owner)
-      return <button key={index} type="button" className={`mp-tile mp-${tile.kind}${index % 10 === 0 ? ' mp-corner' : ''}`} onClick={() => onSelect(index)}
+      return <button key={index} type="button" className={`mp-tile mp-${tile.kind} mp-edge-${side}${index % 10 === 0 ? ' mp-corner' : ''}`} onClick={() => onSelect(index)}
         aria-label={`${tile.name}${tile.price ? `, ${money(tile.price)}` : ''}`}
         aria-pressed={picked} disabled={Boolean(trade && !canTrade)}
         style={{gridRow:row, gridColumn:column, '--group':game.groups[tile.group]?.[1], '--owner':COLORS[asset?.owner]}}>
-        {PROPERTY_MARKS[index]
+        <span className="mp-tile-face">
+        {PROPERTY_MARKS[tile.art ?? index]
           ? <svg className="mp-tile-mark" viewBox="0 0 24 24" aria-hidden="true">
-            <path d={PROPERTY_MARKS[index]}/>
+            <path d={PROPERTY_MARKS[tile.art ?? index]}/>
           </svg>
           : <span className="mp-tile-icon" aria-hidden="true">{tile.icon}</span>}
         <span className="mp-tile-name">{tile.name}</span>
+        </span>
         {tile.price && <small className="mp-price">{tile.price}<span> ₭</span></small>}
         {asset?.level > 0 && <span className="mp-upgrades" aria-label={`Улучшений: ${asset.level}`}>◆ {asset.level}</span>}
         <span className="mp-tokens">{game.players.map((player, seat) =>
@@ -285,10 +288,10 @@ function Board({game, selected, onSelect, trade, children}) {
     })}
     <div className="mp-board-center">
       {trade ? <p>Нажми на свою улицу или улицу соперника, чтобы добавить её в обмен.</p> : <>
+        <div className="mp-center-actions">{controls}</div>
         <div className="mp-board-status">
-          <h2>{game.phase === 'finished' ? 'Партия завершена' : active.name}</h2>
-          <span>{activeTile.name}</span>
-          {game.dice && <Dice key={game.turn} values={game.dice} animate={game.turn !== joinedTurn}/>}
+          {game.phase !== 'finished' && <span>{activeTile.name}</span>}
+          {game.dice && <Dice key={game.last_roll} values={game.dice} animate={game.last_roll !== joinedRoll}/>}
           {game.chance_notice && <div className="mp-chance-notice" role="status">
             <strong>Шанс · {game.chance_notice.player}</strong>
             <span>{game.chance_notice.text}</span>
@@ -422,7 +425,6 @@ function Actions({game, busy, action, onSelect}) {
       <ul className="mp-room-list">{legal.sell.map(id => <li key={id}><strong>{game.board[id].name}</strong>
         <button onClick={() => onSelect(Number(id))}>Открыть</button></li>)}</ul>
     </details>}
-    {legal.end && <button className="mp-primary" disabled={busy} onClick={() => action('end')}>Завершить ход</button>}
   </section>
 }
 
@@ -448,35 +450,36 @@ function Asset({game, selected, close, action, busy}) {
 }
 
 function Feed({game, busy, action}) {
-  const [tab, setTab] = useState('chat')
   const [message, setMessage] = useState('')
   const [showReactions, setShowReactions] = useState(false)
   const list = useRef(null)
-  const lastMessage = game.chat.at(-1)?.id
+  const input = useRef(null)
+  const lastMessage = game.feed.at(-1)?.id
   useLayoutEffect(() => {
-    if (tab === 'chat' && list.current) list.current.scrollTop = list.current.scrollHeight
-  }, [tab, lastMessage])
-  return <section className="mp-panel mp-feed">
-    <div className="mp-inline">
-      <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Чат ({game.chat.length})</button>
-      <button aria-pressed={tab === 'journal'} onClick={() => setTab('journal')}>Журнал</button>
-    </div>
-    {tab === 'journal' ? <ul aria-label="События партии">{game.log.slice().reverse().map((item, i) => <li key={i}>{item}</li>)}</ul>
-      : <><ul ref={list} aria-label="Сообщения">{game.chat.map(item => <li key={item.id}><strong>{item.name}</strong> {item.text}</li>)}</ul>
+    if (list.current) list.current.scrollTop = list.current.scrollHeight
+  }, [lastMessage])
+  return <section className="mp-panel mp-feed" aria-label="Чат и события">
+    <ul ref={list} aria-label="Сообщения">{game.feed.map(item => <li key={item.id} className={item.name ? undefined : 'mp-feed-event'}>
+      {item.name && <strong>{item.name} </strong>}{item.text}
+    </li>)}</ul>
         <form className="mp-inline" onSubmit={async event => {
           event.preventDefault()
-          if (message.trim() && await action('chat', {text:message})) setMessage('')
+          if (message.trim() && await action('chat', {text:message})) {
+            setMessage('')
+            setShowReactions(false)
+          }
         }}>
           <button type="button" className="mp-emoji-trigger" aria-label="Реакции" aria-expanded={showReactions} onClick={() => setShowReactions(value => !value)}>☺</button>
           {showReactions && <div className="mp-emojis" role="group" aria-label="Реакции чата">
             {['😂','🔥','👀','👏','❤️','😮'].map(emoji => <button key={emoji} type="button" disabled={busy}
-              aria-label={`Отправить ${emoji}`} onClick={async () => {
-                if (await action('chat', {text:emoji})) setShowReactions(false)
+              aria-label={`Добавить ${emoji}`} onClick={() => {
+                setMessage(current => current.length + emoji.length <= 300 ? current + emoji : current)
+                input.current?.focus()
               }}>{emoji}</button>)}
           </div>}
-          <input aria-label="Сообщение" placeholder="Сообщение" maxLength={300} value={message} onChange={event => setMessage(event.target.value)}/>
+          <input ref={input} aria-label="Сообщение" placeholder="Сообщение" maxLength={300} value={message} onChange={event => setMessage(event.target.value)}/>
           <button disabled={busy || !message.trim()} aria-label="Отправить сообщение">➤</button>
-        </form></>}
+        </form>
   </section>
 }
 
@@ -486,19 +489,35 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
   const [playerMenu, setPlayerMenu] = useState(null)
   const [partner, setPartner] = useState(null)
   const [confirmSurrender, setConfirmSurrender] = useState(false)
+  const playersPanel = useRef(null)
+  useEffect(() => {
+    if (playerMenu === null) return
+    function closeOutside(event) {
+      if (!playersPanel.current?.contains(event.target)) setPlayerMenu(null)
+    }
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') setPlayerMenu(null)
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [playerMenu])
   const game = data?.monopoly
   if (!game) return <main className="mp-app"><p role="status">Подключаемся к партии…</p></main>
   const action = (name, fields) => onAction({action:name, match_id:game.id, rev:game.rev, ...fields})
   return <main className={`mp-app${game.phase !== 'lobby' ? ' mp-live' : ''}`}>
-    <Nav room={room} city={game}/>
+    {game.phase === 'lobby' && <Nav room={room} city={game}/>}
     {error && <p className="mp-error" role="alert">{error}</p>}
     {game.phase === 'lobby' ? <RoomLobby {...{game, data, room, action, busy, toggleReady, managePlayer, leave}}/>
       : <>
-        <div className="mp-match-title"><h1>{game.settings.title}</h1><div className="mp-inline">
+        <div className="mp-match-title"><h1>Kaban Monopoly</h1><div className="mp-inline">
           <button onClick={() => setRules(true)}>Правила</button><button onClick={leave}>Выйти</button>
         </div></div>
         <div className="mp-match">
-          <section className="mp-player-panel" aria-label="Игроки">
+          <section ref={playersPanel} className="mp-player-panel" aria-label="Игроки">
             <h2>Игроки</h2><ul className="mp-players">
               {game.players.map((player, seat) => <li key={seat} style={{'--player':COLORS[seat]}} className={game.active === seat ? 'is-active' : undefined}>
                 <button className="mp-player-card" type="button" aria-expanded={playerMenu === seat}
@@ -509,24 +528,24 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
                   <small>{player.eliminated ? (player.resigned ? 'Сдался' : 'Банкрот') : player.detained ? 'В тюрьме' : player.resigned ? 'Заменён ботом' : player.bot ? 'Бот' : ''}</small>
                   <span className="mp-player-balance">{money(game.phase === 'finished' ? player.worth : player.cash)}</span>
                 </button>
-                {playerMenu === seat && <div className="mp-player-menu">
+                {playerMenu === seat && <div className="mp-player-menu" role="group" aria-label={`Действия · ${player.name}`}>
+                  <strong>{player.name}</strong>
                   {seat === game.me
-                    ? <button type="button" disabled={!game.legal.surrender || busy}
+                    ? <button type="button" autoFocus disabled={!game.legal.surrender || busy}
                       onClick={() => {setPlayerMenu(null); setConfirmSurrender(true)}}>Сдаться</button>
-                    : <button type="button" disabled={busy || player.eliminated}
+                    : <button type="button" autoFocus disabled={busy || player.eliminated}
                       onClick={() => {setPlayerMenu(null); setPartner(seat)}}>Обмен</button>}
                 </div>}
               </li>)}
             </ul>
             <div className="mp-camera"><CameraStrip/></div>
           </section>
-          <Board key={game.id} game={game} selected={selected} onSelect={setSelected}>
-            <Feed {...{game, busy, action}}/>
-          </Board>
-          <div className="mp-match-side">
+          <div className="mp-table"><Board key={game.id} game={game} selected={selected} onSelect={setSelected} controls={<>
             <Actions {...{game, busy, action}} onSelect={setSelected}/>
-            {game.deal && <TradeOffer {...{game, busy, action}}/>}
-          </div>
+            {game.deal && [game.deal.seller,game.deal.buyer].includes(game.me) && <TradeOffer {...{game, busy, action}}/>}
+          </>}>
+            <Feed {...{game, busy, action}}/>
+          </Board></div>
         </div>
         {partner !== null && game.phase !== 'finished' && <TradeComposer key={partner} {...{game, partner, busy, action, error}}
           close={() => setPartner(null)}/>}

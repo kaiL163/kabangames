@@ -53,6 +53,8 @@ async def load_rooms():
                 room.setdefault('video_password', secrets.token_hex(12))
                 room['updated'] = now
                 for player in room.get('players', {}).values(): player['seen'] = now
+                if room.get('monopoly'):
+                    monopoly.restore(room['monopoly'])
                 rooms[code] = room
     except (OSError, ValueError, TypeError):
         pass
@@ -489,6 +491,7 @@ async def monopoly_action(body: MonopolyAction, request: Request):
                 message = body.text.strip()
                 monopoly.require(message, 'Введи сообщение.')
                 name = room['host_name'] if host else room['players'][body.token]['name']
+                monopoly.feed(game, message, name)
                 game['chat'] = [*game['chat'][-79:], dict(id=secrets.token_hex(6), name=name, text=message)]
             else:
                 if body.action in ('add_bot', 'remove_bot', 'start'):
