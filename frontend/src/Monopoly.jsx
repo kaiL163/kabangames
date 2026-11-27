@@ -80,7 +80,7 @@ function useMonopolyData(path, poll = false) {
 
 function CreateParty({close, create, busy, error}) {
   const {profile} = useAccount()
-  return <CaseDialog title="Новая партия" onClose={close}>
+  return <CaseDialog title="Новая партия" onClose={close} className="mp-create-dialog">
     <form className="mp-form" onSubmit={event => {
       event.preventDefault()
       const fields = new FormData(event.currentTarget)
@@ -89,6 +89,7 @@ function CreateParty({close, create, busy, error}) {
         seconds: Number(fields.get('seconds')), public: fields.get('visibility') === 'public',
       })
     }}>
+      <div className="mp-create-intro"><strong>Выбери правила</strong><p>Настрой партию и пригласи друзей.</p></div>
       <label>Название<input name="title" maxLength={42} required defaultValue="Городская партия"/></label>
       <label>Твоё имя<input name="name" maxLength={20} required defaultValue={profile?.nickname || ''}/></label>
       <div className="mp-form-pair">
@@ -124,16 +125,17 @@ export function MonopolyHub({room, city, create, join, busy, error}) {
     </section>
     <div className="mp-hub-grid">
       <section className="mp-panel">
-        <h2>Открытые партии</h2>
+        <div className="mp-waiting-head"><h2>Ожидают игры</h2>{!room && <button onClick={() => setCreating(true)}>Создать игру</button>}</div>
         {loading && <p role="status">Загружаем партии…</p>}
         {listError && <p role="alert" className="mp-error">{listError}</p>}
         {waiting?.length === 0 && <p>Сейчас открытых комнат нет. Создай свою и пригласи друзей.</p>}
         {waiting?.length > 0 && <ul className="mp-room-list">
-          {waiting.map(item => <li key={item.code}>
-            <div><strong>{item.title}</strong><small>{RULES[item.rules]} · {item.seconds} с · мест {item.free} из {item.seats}</small></div>
-            <button disabled={Boolean(room) || !item.free} onClick={() => setCode(item.code)}>
-              {item.free ? 'Выбрать' : 'Заполнена'}
-            </button>
+          {waiting.map(item => <li key={item.code} className="mp-waiting-room">
+            <div className="mp-waiting-title"><strong>{item.title}</strong><small>{RULES[item.rules]} · {item.seconds} с</small></div>
+            <div className="mp-waiting-seats">
+              {(item.participants || []).map((player, index) => <div className="mp-waiting-player" key={index}><Avatar id={player.avatar} fallback={player.name.slice(0, 1)}/><span>{player.name}</span></div>)}
+              {Array.from({length:item.free}, (_, index) => <button type="button" key={index} disabled={Boolean(room)} onClick={() => setCode(item.code)}><b>＋</b><span>Присоединиться</span></button>)}
+            </div>
           </li>)}
         </ul>}
       </section>
@@ -201,10 +203,10 @@ function RoomLobby({game, data, room, action, busy, toggleReady, managePlayer, l
       }}>{copied ? 'Ссылка скопирована' : 'Скопировать приглашение'}</button>}
     </div>
     <h2>Места {occupied} / {capacity}</h2>
-    <ul className="mp-room-list">
-      <li><strong>{data.host_name}</strong><small>Ведущий · готов</small></li>
+    <ul className="mp-room-list mp-lobby-seats">
+      <li><Avatar id={data.host_avatar} fallback={data.host_name.slice(0, 1)}/><strong>{data.host_name}</strong><small>Ведущий · готов</small></li>
       {data.players.map(player => <li key={player.id}>
-        <div><strong>{player.name}</strong><small>{player.ready ? 'Готов' : 'Ждём готовности'}{!player.connected && ' · отошёл'}</small></div>
+        <div><Avatar id={player.avatar} fallback={player.name.slice(0, 1)}/><strong>{player.name}</strong><small>{player.ready ? 'Готов' : 'Ждём готовности'}{!player.connected && ' · отошёл'}</small></div>
         {room.host && <div className="mp-inline">
           <button disabled={busy} onClick={() => managePlayer(player, 'transfer')}>Передать ведение</button>
           <button disabled={busy} onClick={() => managePlayer(player, 'kick')}>Исключить</button>
@@ -420,11 +422,7 @@ function Actions({game, busy, action, onSelect}) {
         }}>Банкротство</button>
       </div>
     </div>}
-    {legal.sell?.length > 0 && <details className="mp-offer" open={phase === 'debt' ? true : undefined}>
-      <summary>Мои объекты</summary>
-      <ul className="mp-room-list">{legal.sell.map(id => <li key={id}><strong>{game.board[id].name}</strong>
-        <button onClick={() => onSelect(Number(id))}>Открыть</button></li>)}</ul>
-    </details>}
+
   </section>
 }
 
@@ -433,7 +431,8 @@ function Asset({game, selected, close, action, busy}) {
   const asset = game.assets[selected]
   const id = String(selected)
   const {legal} = game
-  return <CaseDialog title={tile.name} onClose={close}>
+  return <aside className="mp-asset-card" role="dialog" aria-label={tile.name}>
+    <div className="mp-asset-heading"><strong>{tile.name}</strong><button type="button" onClick={close} aria-label="Закрыть">×</button></div>
     <div className="mp-form">
       {tile.price ? <>
         <p>{game.groups[tile.group][0]} · цена {money(tile.price)} · базовая аренда {money(tile.rent)}</p>
@@ -446,7 +445,7 @@ function Asset({game, selected, close, action, busy}) {
         </div>
       </> : <p>{tile.description ?? {tax:'Городской сбор — 80 ₭.', bonus:'Премия — 65 ₭.'}[tile.kind]}</p>}
     </div>
-  </CaseDialog>
+  </aside>
 }
 
 function Feed({game, busy, action}) {

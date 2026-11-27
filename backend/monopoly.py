@@ -59,7 +59,7 @@ BOARD = [
     dict(name='Шанс', icon='?', kind='event', description='Возьми верхнюю карту колоды и выполни её указание.'),
     property_tile('Квартал «Клён»', '🏢', 'residential', 295),
     property_tile('Северный терминал', '🚉', 'transport', 205),
-    property_tile('Оранжерея «Мята»', '🌿', 'garden', 310),
+    property_tile('Оранжерея «Мята»', '🌿', 'tech', 310),
     dict(name='Ночной сбор', icon='₽', kind='tax'),
     property_tile('Ботанический сад', '🌷', 'garden', 320),
     property_tile('Террасы «Берег»', '🏘', 'residential', 325),
@@ -68,6 +68,8 @@ BOARD = [
 # Keep each street group together. The original tile IDs also identify the artwork.
 BOARD_ORDER = (0, 1, 2, 3, 6, 7, 14, 32, 4, 5, 10, 8, 9, 11, 18, 16, 12, 13, 15, 25,
                20, 17, 19, 21, 23, 22, 24, 26, 28, 29, 30, 31, 33, 38, 34, 35, 37, 39, 36, 27)
+PREVIOUS_ORDER = BOARD_ORDER
+BOARD_ORDER = (0, 1, 3, 2, 6, 7, 4, 32, 5, 35, 10, 8, 14, 9, 11, 18, 12, 16, 13, 15, 20, 17, 25, 19, 21, 29, 22, 24, 28, 26, 30, 31, 33, 38, 34, 27, 37, 36, 23, 39)
 BOARD = [dict(BOARD[old], art=old) for old in BOARD_ORDER]
 DETENTION = 10
 PROPERTIES = {str(i): tile for i, tile in enumerate(BOARD) if tile['kind'] == 'property'}
@@ -92,7 +94,7 @@ def setup(room, settings=None):
     room['monopoly'] = {
         'id': secrets.token_hex(16), 'rev': 0, 'phase': 'lobby', 'bots': 0,
         'settings': dict(title='Городская партия', seats=4, public=False, seconds=60, rules='classic') | (settings or {}),
-        'log': [], 'chat': [], 'feed': [], 'board_version': 2,
+        'log': [], 'chat': [], 'feed': [], 'board_version': 3,
     }
 
 
@@ -104,9 +106,11 @@ def humans(room):
 
 
 def restore(game):
-    if game.get('board_version') == 2:
+    if game.get('board_version') == 3:
         return
-    index = {old: new for new, old in enumerate(BOARD_ORDER)}
+    new_index = {old: new for new, old in enumerate(BOARD_ORDER)}
+    prior = PREVIOUS_ORDER if game.get('board_version') == 2 else range(len(BOARD_ORDER))
+    index = {old: new_index[art] for old, art in enumerate(prior)}
     for player in game.get('players', []):
         player['position'] = index[player['position']]
     if 'assets' in game:
@@ -118,7 +122,7 @@ def restore(game):
         for key in ('give_tiles', 'take_tiles'):
             terms[key] = [str(index[int(tile)]) for tile in terms[key]]
         game['deal'] = terms
-    game['board_version'] = 2
+    game['board_version'] = 3
     settle_turn(game, time.time())
 
 
