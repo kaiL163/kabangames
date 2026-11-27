@@ -70,6 +70,13 @@ BOARD_ORDER = (0, 1, 2, 3, 6, 7, 14, 32, 4, 5, 10, 8, 9, 11, 18, 16, 12, 13, 15,
                20, 17, 19, 21, 23, 22, 24, 26, 28, 29, 30, 31, 33, 38, 34, 35, 37, 39, 36, 27)
 PREVIOUS_ORDER = BOARD_ORDER
 BOARD_ORDER = (0, 1, 3, 2, 6, 7, 4, 32, 5, 35, 10, 8, 14, 9, 11, 18, 12, 16, 13, 15, 20, 17, 25, 19, 21, 29, 22, 24, 28, 26, 30, 31, 33, 38, 34, 27, 37, 36, 23, 39)
+VERSION_3_ORDER = BOARD_ORDER
+# The left edge is read from the top of the board down to the arrest corner.
+BOARD_ORDER = list(BOARD_ORDER)
+for position, art in zip(range(39, 30, -1), (39, 23, 37, 32, 34, 38, 25, 33, 31)):
+    previous_position = BOARD_ORDER.index(art)
+    BOARD_ORDER[position], BOARD_ORDER[previous_position] = BOARD_ORDER[previous_position], BOARD_ORDER[position]
+BOARD_ORDER = tuple(BOARD_ORDER)
 BOARD = [dict(BOARD[old], art=old) for old in BOARD_ORDER]
 DETENTION = 10
 PROPERTIES = {str(i): tile for i, tile in enumerate(BOARD) if tile['kind'] == 'property'}
@@ -94,7 +101,7 @@ def setup(room, settings=None):
     room['monopoly'] = {
         'id': secrets.token_hex(16), 'rev': 0, 'phase': 'lobby', 'bots': 0,
         'settings': dict(title='Городская партия', seats=4, public=False, seconds=60, rules='classic') | (settings or {}),
-        'log': [], 'chat': [], 'feed': [], 'board_version': 3,
+        'log': [], 'chat': [], 'feed': [], 'board_version': 4,
     }
 
 
@@ -106,10 +113,10 @@ def humans(room):
 
 
 def restore(game):
-    if game.get('board_version') == 3:
+    if game.get('board_version') == 4:
         return
     new_index = {old: new for new, old in enumerate(BOARD_ORDER)}
-    prior = PREVIOUS_ORDER if game.get('board_version') == 2 else range(len(BOARD_ORDER))
+    prior = {2: PREVIOUS_ORDER, 3: VERSION_3_ORDER}.get(game.get('board_version'), range(len(BOARD_ORDER)))
     index = {old: new_index[art] for old, art in enumerate(prior)}
     for player in game.get('players', []):
         player['position'] = index[player['position']]
@@ -122,7 +129,7 @@ def restore(game):
         for key in ('give_tiles', 'take_tiles'):
             terms[key] = [str(index[int(tile)]) for tile in terms[key]]
         game['deal'] = terms
-    game['board_version'] = 3
+    game['board_version'] = 4
     settle_turn(game, time.time())
 
 
