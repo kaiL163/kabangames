@@ -204,3 +204,10 @@ body:has(.mp-live){overflow:hidden}
 .mp-asset-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:17px}
 .mp-asset-card p{margin:8px 0}
 @media(max-width:600px){.mp-asset-card{top:auto;bottom:12px;right:12px}.mp-waiting-seats{gap:8px}}
+
+/* Readable property labels and dice on the city board */
+.mp-board-center .isle-die{--die-size:clamp(42px,7cqw,56px)}
+.mp-board-center .isle-dice{gap:20px;padding:10px}
+.mp-tile-name{white-space:normal;overflow-wrap:anywhere;text-overflow:clip;max-height:3.2em}
+.mp-match .mp-action p{color:#263d44}
+@media(max-width:600px){.mp-board-center .isle-die{--die-size:34px}.mp-board-center .isle-dice{gap:15px;padding:5px}}
