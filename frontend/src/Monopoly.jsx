@@ -42,6 +42,49 @@ const PROPERTY_MARKS = {
 }
 const money = value => `${Number(value).toLocaleString('ru-RU')} ₭`
 const roomPath = code => `/lobby/${code}/game/monopoly`
+const MODES = {
+  classic: {label: 'Классика', note: '1 200 ₭ на старте и до 24 кругов. Спокойная партия с торговлей.',
+    icon: 'M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm1.5 4.5h.01m7 0h.01M12 12h.01m-3.5 3.5h.01m7 0h.01'},
+  fast: {label: 'Быстрая партия', note: '850 ₭ на старте и до 12 кругов. Меньше денег — смелее решения.',
+    icon: 'M13 3 5 13h6l-1 8 8-10h-6l1-8Z'},
+}
+const BOT_ICON = 'M9 4h6m-3 0v3M6 7h12a2 2 0 0 1 2 2v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V9a2 2 0 0 1 2-2Zm3 5h.01M15 12h.01M9.5 16h5'
+
+function ModeIcon({rules}) {
+  return <span className={`mp-mode-icon mp-mode-${rules}`} aria-hidden="true">
+    <svg viewBox="0 0 24 24"><path d={MODES[rules]?.icon ?? MODES.classic.icon}/></svg>
+  </span>
+}
+
+function ModeBadge({rules}) {
+  return <span className={`mp-mode mp-mode-${rules}`}><ModeIcon rules={rules}/>{MODES[rules]?.label ?? RULES[rules]}</span>
+}
+
+function Face({avatar, name, bot = false, online, color}) {
+  return <span className={`mp-face${bot ? ' is-bot' : ''}`} style={color ? {'--ring': color} : undefined}>
+    {bot ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d={BOT_ICON}/></svg>
+      : <Avatar id={avatar} fallback={name.slice(0, 1).toUpperCase()}/>}
+    {online !== undefined && <i className={`mp-online${online ? '' : ' is-away'}`} title={online ? 'В сети' : 'Отошёл'}/>}
+  </span>
+}
+
+function Segmented({label, name, options, value, onChange, format = String}) {
+  return <fieldset className="mp-segmented"><legend>{label}</legend><div>
+    {options.map(option => <label key={option}>
+      <input type="radio" name={name} value={option} checked={value === option} onChange={() => onChange(option)}/>
+      <span>{format(option)}</span>
+    </label>)}
+  </div></fieldset>
+}
+
+function RoomHead({rules, title, seconds, children}) {
+  return <div className="mp-room-head">
+    <ModeBadge rules={rules}/>
+    <strong className="mp-room-title">{title}</strong>
+    <span className="mp-chip">{seconds} с на ход</span>
+    {children}
+  </div>
+}
 
 function Nav({room, city}) {
   return <nav className="mp-nav" aria-label="Раздел игры">
@@ -80,29 +123,79 @@ function useMonopolyData(path, poll = false) {
 
 function CreateParty({close, create, busy, error}) {
   const {profile} = useAccount()
+  const [rules, setRules] = useState('classic')
+  const [seats, setSeats] = useState(4)
+  const [seconds, setSeconds] = useState(60)
+  const [secret, setSecret] = useState(false)
   return <CaseDialog title="Новая партия" onClose={close} className="mp-create-dialog">
-    <form className="mp-form" onSubmit={event => {
+    <form className="mp-create" onSubmit={event => {
       event.preventDefault()
       const fields = new FormData(event.currentTarget)
-      create(fields.get('name'), 'monopoly', {
-        title: fields.get('title'), seats: Number(fields.get('seats')), rules: fields.get('rules'),
-        seconds: Number(fields.get('seconds')), public: fields.get('visibility') === 'public',
-      })
+      create(fields.get('name'), 'monopoly', {title: fields.get('title'), seats, rules, seconds, public: !secret})
     }}>
-      <div className="mp-create-intro"><strong>Выбери правила</strong><p>Настрой партию и пригласи друзей.</p></div>
-      <label>Название<input name="title" maxLength={42} required defaultValue="Городская партия"/></label>
-      <label>Твоё имя<input name="name" maxLength={20} required defaultValue={profile?.nickname || ''}/></label>
-      <div className="mp-form-pair">
-        <label>Игроки<select name="seats" defaultValue="4"><option>2</option><option>3</option><option>4</option></select></label>
-        <label>Доступ<select name="visibility" defaultValue="public"><option value="public">Открытая</option><option value="private">По коду</option></select></label>
-        <label>Правила<select name="rules">{Object.entries(RULES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-        <label>Время на действие<select name="seconds" defaultValue="60"><option>30</option><option>60</option><option>90</option></select></label>
+      <fieldset className="mp-create-modes"><legend>Правила</legend>
+        {Object.entries(MODES).map(([id, mode]) => <label key={id} className="mp-mode-option">
+          <input type="radio" name="rules" value={id} checked={rules === id} onChange={() => setRules(id)}/>
+          <ModeIcon rules={id}/><strong>{mode.label}</strong><small>{mode.note}</small>
+        </label>)}
+      </fieldset>
+      <div className="mp-create-settings">
+        <h3>{MODES[rules].label}</h3>
+        <Segmented label="Игроки" name="seats" options={[2, 3, 4]} value={seats} onChange={setSeats}/>
+        <Segmented label="Время на ход" name="seconds" options={[30, 60, 90]} value={seconds} onChange={setSeconds}
+          format={value => `${value} с`}/>
+        <h4>Настройки комнаты</h4>
+        <label className="mp-field">Название<input name="title" maxLength={42} required defaultValue="Городская партия"/></label>
+        <label className="mp-field">Твоё имя<input name="name" maxLength={20} required defaultValue={profile?.nickname || ''}/></label>
+        <label className="mp-switch">
+          <span>Приватная комната<small>Не видна в списке, вход только по коду</small></span>
+          <input type="checkbox" role="switch" checked={secret} onChange={event => setSecret(event.target.checked)}/>
+        </label>
+        {error && <p className="mp-error" role="alert">{error}</p>}
+        <button className="mp-primary" disabled={busy}>Создать комнату</button>
       </div>
-      <p>В быстрой партии меньше стартовый капитал и лимит ходов.</p>
-      {error && <p className="mp-error" role="alert">{error}</p>}
-      <button className="mp-primary" disabled={busy}>Создать комнату</button>
     </form>
   </CaseDialog>
+}
+
+function ProgressCard({profile}) {
+  const {value, error} = useMonopolyData('profile')
+  const xp = value?.progress.xp ?? 0
+  return <section className="mp-card mp-progress">
+    <div className="mp-card-head"><h2>Твой прогресс</h2><Link to="/monopoly/profile">подробнее</Link></div>
+    <div className="mp-progress-who">
+      <Face avatar={profile.avatar} name={profile.nickname}/>
+      <div><strong>{profile.nickname}</strong>
+        <small>{value ? `Уровень ${value.progress.level}` : error ? 'Статистика недоступна' : 'Загружаем…'}</small></div>
+    </div>
+    {value && <>
+      <div className="mp-xp" role="progressbar" aria-label="Опыт до следующего уровня" aria-valuemin={0} aria-valuemax={100}
+        aria-valuenow={xp % 100}><span style={{width: `${xp % 100}%`}}/></div>
+      <small className="mp-xp-note">ещё {100 - xp % 100} XP до уровня {value.progress.level + 1}</small>
+      <dl className="mp-mini-stats">
+        <div><dt>партий</dt><dd>{value.stats.matches}</dd></div>
+        <div><dt>побед</dt><dd>{value.stats.wins}</dd></div>
+      </dl>
+    </>}
+  </section>
+}
+
+function WaitingRoom({item, disabled, onJoin}) {
+  return <li className="mp-wait-row">
+    <RoomHead rules={item.rules} title={item.title} seconds={item.seconds}>
+      <span className="mp-chip">{item.occupied} / {item.seats}</span>
+    </RoomHead>
+    <div className="mp-seats">
+      {(item.participants || []).map((player, index) => <div className="mp-seat" key={index}>
+        <Face avatar={player.avatar} name={player.name} bot={player.bot}/>
+        <span className="mp-seat-name">{player.name}</span>
+      </div>)}
+      {Array.from({length: item.free}, (_, index) => <button type="button" className="mp-seat mp-seat-free" key={index}
+        disabled={disabled} onClick={onJoin} aria-label={`Присоединиться к партии «${item.title}»`}>
+        <span className="mp-plus" aria-hidden="true"/><span>присоединиться</span>
+      </button>)}
+    </div>
+  </li>
 }
 
 export function MonopolyHub({room, data, city, create, join, onAction, toggleReady, managePlayer, leave, busy, error}) {
@@ -114,52 +207,74 @@ export function MonopolyHub({room, data, city, create, join, onAction, toggleRea
   const [search] = useSearchParams()
   const [code, setCode] = useState(search.get('code')?.toUpperCase().slice(0, 4) || '')
   const [creating, setCreating] = useState(false)
+  // Close the create dialog once the new room exists; it used to stay open over the lobby.
+  useEffect(() => {
+    if (room) setCreating(false)
+  }, [room])
   const {value: waiting, loading, error: listError} = useMonopolyData('rooms', true)
   const resume = room && !city ? `/lobby/${room.code}` : null
   const ownLobby = room && city?.phase === 'lobby' && data
   const lobbyAction = (name, fields) => onAction({action:name, match_id:city.id, rev:city.rev, ...fields})
-  return <main className="mp-app">
+  const others = (waiting || []).filter(item => !(ownLobby && item.code === room.code))
+  const guestName = () => profile?.nickname || `Гость ${Math.floor(1000 + Math.random() * 9000)}`
+  return <main className="mp-app mp-hub">
     <Nav room={room} city={city}/>
-    <section className="mp-hero">
-      <div>
-        <h1>Монополия</h1>
-        <p className="mp-hero-copy">Покупай кварталы, торгуй с друзьями и развивай свой город.</p>
-        {resume ? <Link className="mp-primary" to={resume}>Вернуться в свою комнату</Link>
-          : !room && <button className="mp-primary" onClick={() => setCreating(true)}>Создать партию</button>}
+    <div className="mp-hub-layout">
+      <aside className="mp-side">
+        {profile ? <ProgressCard profile={profile}/> : <section className="mp-card mp-progress">
+          <div className="mp-card-head"><h2>Твой прогресс</h2></div>
+          <p>Войди в аккаунт KABAN GAMES, чтобы копить опыт и видеть историю партий.</p>
+          {!accountLoading && <Link className="mp-primary" to="/account/login">Войти</Link>}
+        </section>}
+        <section className="mp-card">
+          <div className="mp-card-head"><h2>Вход по коду</h2></div>
+          {resume ? <p>Место в текущей комнате сохранено.</p> : <form className="mp-form" onSubmit={event => {
+            event.preventDefault()
+            const fields = new FormData(event.currentTarget)
+            join(code, fields.get('name'), 'monopoly')
+          }}>
+            <label>Код партии<input value={code} onChange={event => setCode(event.target.value.toUpperCase().replace(/[^A-Z]/g, ''))}
+              minLength={4} maxLength={4} required autoComplete="off" placeholder="ABCD"/></label>
+            <label>Твоё имя<input name="name" required maxLength={20} defaultValue={profile?.nickname || ''}/></label>
+            <button className="mp-primary" disabled={busy}>Войти в партию</button>
+          </form>}
+          {error && !creating && <p role="alert" className="mp-error">{error}</p>}
+        </section>
+        <section className="mp-card mp-tips">
+          <div className="mp-card-head"><h2>Как играть</h2></div>
+          <ol>
+            <li>Бросай кубики и покупай свободные объекты или отправляй их на аукцион.</li>
+            <li>Собери всю группу — аренда удвоится и откроются улучшения.</li>
+            <li>Нажми на карточку соперника, чтобы предложить обмен.</li>
+          </ol>
+        </section>
+      </aside>
+      <div className="mp-main">
+        <section className="mp-hero">
+          <div>
+            <h1>Монополия</h1>
+            <p className="mp-hero-copy">Покупай кварталы, торгуй с друзьями и развивай свой город.</p>
+            {resume ? <Link className="mp-primary" to={resume}>Вернуться в свою комнату</Link>
+              : !room && <button className="mp-primary" onClick={() => setCreating(true)}>Создать партию</button>}
+          </div>
+          <img src="/images/monopoly-boar.webp" alt=""/>
+        </section>
+        <section className="mp-card mp-waiting">
+          <div className="mp-card-head mp-waiting-head">
+            <h2>Ожидают игры</h2>
+            {!room && <button className="mp-accent" onClick={() => setCreating(true)}>Создать игру</button>}
+          </div>
+          {loading && <p className="mp-waiting-note" role="status">Загружаем партии…</p>}
+          {listError && <p role="alert" className="mp-error">{listError}</p>}
+          <ul className="mp-wait-list">
+            {ownLobby && <li className="mp-wait-row is-own"><RoomLobby game={city} data={data} room={room} action={lobbyAction}
+              busy={busy} toggleReady={toggleReady} managePlayer={managePlayer} leave={leave}/></li>}
+            {others.map(item => <WaitingRoom key={item.code} item={item} disabled={Boolean(room) || busy || accountLoading}
+              onJoin={() => join(item.code, guestName(), 'monopoly')}/>)}
+          </ul>
+          {waiting && !others.length && !ownLobby && <p className="mp-waiting-note">Сейчас открытых комнат нет. Создай свою и пригласи друзей.</p>}
+        </section>
       </div>
-      <img src="/images/monopoly-boar.webp" alt=""/>
-    </section>
-    <div className="mp-hub-grid">
-      <section className="mp-panel mp-waiting-panel">
-        <div className="mp-waiting-head"><h2>Ожидают игры</h2>{!room && <button onClick={() => setCreating(true)}>Создать игру</button>}</div>
-        {loading && <p role="status">Загружаем партии…</p>}
-        {listError && <p role="alert" className="mp-error">{listError}</p>}
-        {waiting?.length === 0 && !ownLobby && <p>Сейчас открытых комнат нет. Создай свою и пригласи друзей.</p>}
-        {ownLobby && (!city.settings.public || (waiting && !waiting.some(item => item.code === room.code))) && <RoomLobby game={city} data={data} room={room} action={lobbyAction} busy={busy} toggleReady={toggleReady} managePlayer={managePlayer} leave={leave}/>}
-        {waiting?.length > 0 && <ul className="mp-room-list mp-waiting-list">
-          {waiting.map(item => ownLobby && item.code === room.code ? <li key={item.code}><RoomLobby game={city} data={data} room={room} action={lobbyAction} busy={busy} toggleReady={toggleReady} managePlayer={managePlayer} leave={leave}/></li> : <li key={item.code} className="mp-waiting-room">
-            <div className="mp-waiting-title"><strong>{item.title}</strong><small>{RULES[item.rules]} · {item.seconds} с</small></div>
-            <div className="mp-waiting-seats">
-              {(item.participants || []).map((player, index) => <div className="mp-waiting-player" key={index}><Avatar id={player.avatar} fallback={player.name.slice(0, 1)}/><span>{player.name}</span></div>)}
-              {Array.from({length:item.free}, (_, index) => <button type="button" key={index} disabled={Boolean(room) || busy || accountLoading} onClick={() => join(item.code, profile?.nickname || `Гость ${Math.floor(1000 + Math.random() * 9000)}`, 'monopoly')}><b>＋</b><span>Присоединиться</span></button>)}
-            </div>
-          </li>)}
-        </ul>}
-      </section>
-      <section className="mp-panel">
-        <h2>Присоединиться</h2>
-        {resume ? <p>Место в текущей комнате сохранено.</p> : <form className="mp-form" onSubmit={event => {
-          event.preventDefault()
-          const fields = new FormData(event.currentTarget)
-          join(code, fields.get('name'), 'monopoly')
-        }}>
-          <label>Код партии<input value={code} onChange={event => setCode(event.target.value.toUpperCase().replace(/[^A-Z]/g, ''))}
-            minLength={4} maxLength={4} required autoComplete="off" placeholder="ABCD"/></label>
-          <label>Твоё имя<input name="name" required maxLength={20} defaultValue={profile?.nickname || ''}/></label>
-          <button className="mp-primary" disabled={busy}>Войти в партию</button>
-        </form>}
-        {error && !creating && <p role="alert" className="mp-error">{error}</p>}
-      </section>
     </div>
 
     {creating && <CreateParty close={() => setCreating(false)} create={create} busy={busy} error={error}/>}
@@ -171,29 +286,47 @@ export function MonopolyProfile({room, city}) {
   const {value, loading, error} = useMonopolyData('profile')
   const stats = value?.stats
   const percent = stats?.matches ? Math.round(stats.wins / stats.matches * 100) : 0
-  return <main className="mp-app">
+  const xp = value?.progress.xp ?? 0
+  return <main className="mp-app mp-profile-page">
     <Nav room={room} city={city}/>
-    <section className="mp-panel mp-profile">
-      <h1>Профиль в «Монополии»</h1>
-      {accountLoading || loading ? <p role="status">Загружаем профиль…</p>
-        : !profile ? <Link className="mp-primary" to="/account/login">Войти в KABAN GAMES</Link>
-        : error ? <p className="mp-error" role="alert">{error}</p> : <>
-          <div className="mp-profile-name"><Avatar id={profile.avatar}/><h2>{profile.nickname}</h2></div>
-          <dl className="mp-stats">{Object.entries({
-            'Партий': stats.matches, 'Побед': stats.wins, 'Поражений': stats.losses, 'Ничьих': stats.draws, 'Доля побед': `${percent}%`,
-          }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-          <div className="mp-level">
-            <strong>Уровень {value.progress.level}</strong>
-            <progress aria-label="Опыт до следующего уровня" value={value.progress.xp % 100} max={100}/>
-            <small>{value.progress.xp % 100} / 100 XP до следующего уровня</small>
+    {accountLoading || loading ? <p className="mp-card" role="status">Загружаем профиль…</p>
+      : !profile ? <section className="mp-card mp-profile-guest"><h1>Профиль в «Монополии»</h1>
+        <p>Войди в аккаунт, чтобы видеть статистику и историю партий.</p>
+        <Link className="mp-primary" to="/account/login">Войти в KABAN GAMES</Link></section>
+      : error ? <p className="mp-error" role="alert">{error}</p> : <>
+        <section className="mp-profile-hero">
+          <Face avatar={profile.avatar} name={profile.nickname}/>
+          <div className="mp-profile-info">
+            <h1>{profile.nickname}</h1>
+            <p className="mp-rank"><span className="mp-level-badge" aria-hidden="true">{value.progress.level}</span>Уровень {value.progress.level} в «Монополии»</p>
+            <dl className="mp-big-stats">{[
+              ['партий', stats.matches], ['побед', stats.wins], ['ничьих', stats.draws], ['доля побед', `${percent}%`],
+            ].map(([label, number]) => <div key={label}><dd>{number}</dd><dt>{label}</dt></div>)}</dl>
           </div>
-          <h2>История партий</h2>
-          {value.history.length ? <ul className="mp-room-list">{value.history.map(match => <li key={match.match_id}>
-            <div><strong>{match.room_title}</strong><small>{new Date(match.finished_at).toLocaleDateString('ru-RU')} · {RULES[match.rules]}</small></div>
-            <div><strong>{OUTCOMES[match.outcome]}</strong><small>{money(match.capital)}</small></div>
-          </li>)}</ul> : <p>Тут появятся результаты завершённых партий.</p>}
-        </>}
-    </section>
+        </section>
+        <div className="mp-profile-grid">
+          <section className="mp-card mp-history">
+            <div className="mp-card-head"><h2>История партий <span className="mp-count">{value.history.length}</span></h2></div>
+            {value.history.length ? <ul>{value.history.map(match => <li key={match.match_id}>
+              <ModeIcon rules={match.rules}/>
+              <div><strong>{match.room_title}</strong>
+                <small>{new Date(match.finished_at).toLocaleDateString('ru-RU')} · {RULES[match.rules]}</small></div>
+              <div className="mp-history-result"><span className={`mp-outcome mp-outcome-${match.outcome}`}>{OUTCOMES[match.outcome]}</span>
+                <small>{money(match.capital)}</small></div>
+            </li>)}</ul> : <p className="mp-waiting-note">Тут появятся результаты завершённых партий.</p>}
+          </section>
+          <aside className="mp-card mp-level-card">
+            <span className="mp-level-badge is-large" aria-hidden="true">{value.progress.level}</span>
+            <div>
+              <strong>Уровень {value.progress.level}</strong>
+              <div className="mp-xp" role="progressbar" aria-label="Опыт до следующего уровня" aria-valuemin={0}
+                aria-valuemax={100} aria-valuenow={xp % 100}><span style={{width: `${xp % 100}%`}}/></div>
+              <small>{100 - xp % 100} XP до уровня {value.progress.level + 1}</small>
+              <p>Опыт: 10 за партию, ещё 10 за победу и 5 за ничью.</p>
+            </div>
+          </aside>
+        </div>
+      </>}
   </main>
 }
 
@@ -202,35 +335,51 @@ function RoomLobby({game, data, room, action, busy, toggleReady, managePlayer, l
   const occupied = 1 + data.players.length + game.bots
   const capacity = game.settings.seats
   const invite = `${location.origin}/monopoly?code=${room.code}`
-  return <section className="mp-panel mp-lobby">
-    <h1>{game.settings.title}</h1>
-    <p>{RULES[game.settings.rules]} · {game.settings.seconds} с · {game.settings.public ? 'Открытая комната' : 'По коду'}</p>
-    {!game.settings.public && <div className="mp-invite"><strong>{room.code}</strong>
+  const free = capacity - occupied
+  const waitingFor = data.players.filter(player => !player.ready).length
+  return <div className="mp-own-room">
+    <RoomHead rules={game.settings.rules} title={game.settings.title} seconds={game.settings.seconds}>
+      <span className="mp-chip">{occupied} / {capacity}</span>
+      <span className="mp-chip">{game.settings.public ? 'Открытая' : 'По коду'}</span>
+      <span className="mp-chip is-own">Твоя комната</span>
+    </RoomHead>
+    <ul className="mp-seats" aria-label={`Места: занято ${occupied} из ${capacity}`}>
+      <li className="mp-seat"><Face avatar={data.host_avatar} name={data.host_name} online/>
+        <span className="mp-seat-name">{data.host_name}</span><small className="is-ready">ведущий</small></li>
+      {data.players.map(player => <li className="mp-seat" key={player.id}>
+        <Face avatar={player.avatar} name={player.name} online={player.connected}/>
+        <span className="mp-seat-name">{player.name}</span>
+        <small className={player.ready ? 'is-ready' : undefined}>{player.ready ? 'готов' : 'не готов'}</small>
+        {room.host && <details className="mp-lobby-player-menu"><summary aria-label={`Действия для ${player.name}`}>⋯</summary><div>
+          <button disabled={busy} onClick={() => managePlayer(player, 'transfer')}>Передать ведение</button>
+          <button disabled={busy} onClick={() => managePlayer(player, 'kick')}>Исключить</button>
+        </div></details>}
+      </li>)}
+      {Array.from({length: game.bots}, (_, i) => <li className="mp-seat" key={`bot-${i}`}>
+        <Face bot name={`Бот ${i + 1}`}/><span className="mp-seat-name">Бот {i + 1}</span><small className="is-ready">готов</small>
+      </li>)}
+      {Array.from({length: free}, (_, i) => <li key={`free-${i}`}>{room.host
+        ? <button type="button" className="mp-seat mp-seat-free" disabled={busy} onClick={() => action('add_bot')}>
+          <span className="mp-plus" aria-hidden="true"/><span>добавить бота</span></button>
+        : <span className="mp-seat mp-seat-free"><span className="mp-plus" aria-hidden="true"/><span>свободно</span></span>}
+      </li>)}
+    </ul>
+    {!game.settings.public && <div className="mp-invite"><span>Код комнаты</span><strong>{room.code}</strong>
       {!room.seat && <button onClick={async () => {
         try {await navigator.clipboard.writeText(invite); setCopied(true)} catch {setCopied(false)}
       }}>{copied ? 'Ссылка скопирована' : 'Скопировать приглашение'}</button>}
-    </div>
-    }
-    <h2>Места {occupied} / {capacity}</h2>
-    <ul className="mp-room-list mp-lobby-seats">
-      <li><Avatar id={data.host_avatar} fallback={data.host_name.slice(0, 1)}/><strong>{data.host_name}</strong><small>Ведущий · готов</small></li>
-      {data.players.map(player => <li key={player.id}>
-        <div><Avatar id={player.avatar} fallback={player.name.slice(0, 1)}/><strong>{player.name}</strong><small>{player.ready ? 'Готов' : 'Ждём готовности'}{!player.connected && ' · отошёл'}</small></div>
-        {room.host && <details className="mp-lobby-player-menu"><summary aria-label={`Действия для ${player.name}`}>⋯</summary><div><button disabled={busy} onClick={() => managePlayer(player, 'transfer')}>Передать ведение</button><button disabled={busy} onClick={() => managePlayer(player, 'kick')}>Исключить</button></div></details>}
-      </li>)}
-      {Array.from({length:game.bots}, (_, i) => <li key={i}><strong>Бот {i + 1}</strong><small>Готов</small></li>)}
-      {Array.from({length:capacity - occupied}, (_, i) => <li key={`free-${i}`}><small>Свободное место</small></li>)}
-    </ul>
-    <div className="mp-inline">
+    </div>}
+    <div className="mp-room-actions">
+      <p className="mp-room-status" role="status">{free ? `Свободных мест: ${free}. Позови друзей или добавь ботов.`
+        : waitingFor ? `Ждём готовности: ${waitingFor}.` : 'Все на месте — можно начинать.'}</p>
       {room.host ? <>
-        <button disabled={busy || occupied >= capacity} onClick={() => action('add_bot')}>Добавить бота</button>
-        <button disabled={busy || game.bots === 0} onClick={() => action('remove_bot')}>Убрать бота</button>
+        {game.bots > 0 && <button disabled={busy} onClick={() => action('remove_bot')}>Убрать бота</button>}
         <button className="mp-primary" disabled={busy || occupied !== capacity || data.players.some(p => !p.ready)}
           onClick={() => action('start')}>Начать партию</button>
       </> : <button className="mp-primary" disabled={busy} onClick={toggleReady}>{data.me_ready ? 'Готов ✓' : 'Я готов'}</button>}
       <button onClick={leave}>Выйти</button>
     </div>
-  </section>
+  </div>
 }
 
 function tilePosition(index) {
@@ -406,7 +555,10 @@ function Actions({game, busy, action, onSelect}) {
   const active = game.players[game.active]
   const tile = game.board[active.position]
   return <section className="mp-panel mp-action">
-    <h2>{phase === 'finished' ? 'Итоги' : myTurn ? 'Твой ход' : `Ходит ${active.name}`} <Clock deadline={game.deadline}/></h2>
+    <h2>{phase === 'finished' ? 'Итоги' : myTurn ? 'Твой ход!' : `Ходит ${active.name}`} <Clock deadline={game.deadline}/></h2>
+    {phase !== 'finished' && <p className="mp-action-hint">{myTurn
+      ? legal.roll ? 'Кабаны болеют за тебя!' : phase === 'buy' ? 'Решай: купить или выставить на аукцион.' : 'Сделай ход до конца таймера.'
+      : 'Пока можно изучить поле и подготовить обмен.'}</p>}
     {phase === 'finished' && <p>{game.winners.length > 1 ? 'Ничья. ' : 'Победа. '}{game.winners.map(seat => game.players[seat].name).join(', ')}</p>}
     {legal.roll && <button className="mp-primary" disabled={busy} onClick={() => action('roll')}>Бросить кубики</button>}
     {legal.release && <button disabled={busy} onClick={() => action('release')}>Использовать карту освобождения</button>}
@@ -516,7 +668,8 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
   return <main className={`mp-app${game.phase !== 'lobby' ? ' mp-live' : ''}`}>
     {game.phase === 'lobby' && <Nav room={room} city={game}/>}
     {error && <p className="mp-error" role="alert">{error}</p>}
-    {game.phase === 'lobby' ? <RoomLobby {...{game, data, room, action, busy, toggleReady, managePlayer, leave}}/>
+    {game.phase === 'lobby' ? <section className="mp-card mp-wait-row is-own mp-lobby-page">
+      <RoomLobby {...{game, data, room, action, busy, toggleReady, managePlayer, leave}}/></section>
       : <>
         <div className="mp-match-title"><h1>Kaban Monopoly</h1><div className="mp-inline">
           <button onClick={() => setRules(true)}>Правила</button><button onClick={leave}>Выйти</button>
@@ -528,10 +681,11 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
                 <button className="mp-player-card" type="button" aria-expanded={playerMenu === seat}
                   disabled={player.eliminated || game.phase === 'finished' || game.me === null || game.players[game.me].eliminated}
                   onClick={() => setPlayerMenu(current => current === seat ? null : seat)}>
-                  <span className="mp-player-avatar"><Avatar id={player.avatar} fallback={player.name.slice(0, 1).toUpperCase()}/></span>
+                  <Face avatar={player.avatar} name={player.name} bot={player.bot} color={COLORS[seat]}/>
                   <strong>{player.name}{game.me === seat ? ' · ты' : ''}</strong>
-                  <small>{player.eliminated ? (player.resigned ? 'Сдался' : 'Банкрот') : player.detained ? 'В тюрьме' : player.resigned ? 'Заменён ботом' : player.bot ? 'Бот' : ''}</small>
-                  <span className="mp-player-balance">{money(game.phase === 'finished' ? player.worth : player.cash)}</span>
+                  {player.eliminated ? <span className="mp-player-out"><span aria-hidden="true">☠</span> {player.resigned ? 'Сдался' : 'Банкрот'}</span>
+                    : <span className="mp-player-balance">{money(game.phase === 'finished' ? player.worth : player.cash)}</span>}
+                  <small>{player.eliminated ? '' : player.detained ? 'В тюрьме' : player.resigned ? 'Заменён ботом' : player.bot ? 'Бот' : ''}</small>
                 </button>
                 {playerMenu === seat && <div className="mp-player-menu" role="group" aria-label={`Действия · ${player.name}`}>
                   <strong>{player.name}</strong>

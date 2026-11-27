@@ -470,9 +470,9 @@ async def monopoly_rooms():
             if game and game['phase'] == 'lobby' and game['settings']['public']:
                 occupied = 1 + len(room['players']) + game['bots']
                 waiting.append(dict(code=code, occupied=occupied, free=game['settings']['seats'] - occupied,
-                                    participants=[dict(name=room['host_name'], avatar=room.get('host_avatar'))] +
-                                    [dict(name=p['name'], avatar=p.get('avatar')) for p in room['players'].values()] +
-                                    [dict(name=f'Бот {i + 1}', avatar=None) for i in range(game['bots'])],
+                                    participants=[dict(name=room['host_name'], avatar=room.get('host_avatar'), bot=False)] +
+                                    [dict(name=p['name'], avatar=p.get('avatar'), bot=False) for p in room['players'].values()] +
+                                    [dict(name=f'Бот {i + 1}', avatar=None, bot=True) for i in range(game['bots'])],
                                     **game['settings']))
         return JSONResponse(waiting[:100], headers={'Cache-Control': 'no-store'})
 
