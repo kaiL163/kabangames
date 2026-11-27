@@ -227,3 +227,18 @@ body:has(.mp-live){overflow:hidden}
 .mp-lobby-player-menu summary{cursor:pointer;list-style:none;padding:0 8px;border-radius:5px;background:#e6e9dc}
 .mp-lobby-player-menu>div{position:absolute;z-index:5;top:100%;left:0;display:grid;gap:4px;padding:6px;background:#fffef5;border:1px solid #c8d2c2;border-radius:8px;box-shadow:0 5px 14px #0002}
 .mp-app .mp-lobby-player-menu button{min-height:28px;font-size:11px;padding:4px 7px;white-space:nowrap}
+
+/* Waiting games */
+.mp-waiting-panel{background:transparent;border:0;padding:0}
+.mp-waiting-head{padding:12px 0}
+.mp-waiting-list{display:grid;gap:12px;margin:0}
+.mp-waiting-list>li,.mp-waiting-list>li:has(>.mp-lobby){display:block;width:100%;padding:14px;border:1px solid var(--mp-line);border-radius:14px;background:#fcf9ee}
+.mp-waiting-list>li:last-child{border-bottom:1px solid var(--mp-line)}
+.mp-waiting-panel>.mp-lobby{margin:0 0 12px;padding:14px;border:1px solid var(--mp-line);background:#fcf9ee}
+.mp-lobby{max-width:none;margin:0;padding:0}
+.mp-lobby .mp-lobby-seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:8px;overflow:visible}
+.mp-lobby .mp-lobby-seats li{min-width:0;min-height:94px;width:100%;flex:none}
+.mp-waiting-seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:8px}
+.mp-waiting-player,.mp-waiting-seats button{width:100%;min-width:0}
+.mp-lobby-player-menu>div{top:calc(100% - 2px)}
+@media(max-width:400px){.mp-lobby .mp-lobby-seats,.mp-waiting-seats{grid-template-columns:repeat(2,minmax(0,1fr))}}

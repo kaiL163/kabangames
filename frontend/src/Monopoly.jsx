@@ -130,13 +130,13 @@ export function MonopolyHub({room, data, city, create, join, onAction, toggleRea
       <img src="/images/monopoly-boar.webp" alt=""/>
     </section>
     <div className="mp-hub-grid">
-      <section className="mp-panel">
+      <section className="mp-panel mp-waiting-panel">
         <div className="mp-waiting-head"><h2>Ожидают игры</h2>{!room && <button onClick={() => setCreating(true)}>Создать игру</button>}</div>
         {loading && <p role="status">Загружаем партии…</p>}
         {listError && <p role="alert" className="mp-error">{listError}</p>}
         {waiting?.length === 0 && !ownLobby && <p>Сейчас открытых комнат нет. Создай свою и пригласи друзей.</p>}
         {ownLobby && (!city.settings.public || (waiting && !waiting.some(item => item.code === room.code))) && <RoomLobby game={city} data={data} room={room} action={lobbyAction} busy={busy} toggleReady={toggleReady} managePlayer={managePlayer} leave={leave}/>}
-        {waiting?.length > 0 && <ul className="mp-room-list">
+        {waiting?.length > 0 && <ul className="mp-room-list mp-waiting-list">
           {waiting.map(item => ownLobby && item.code === room.code ? <li key={item.code}><RoomLobby game={city} data={data} room={room} action={lobbyAction} busy={busy} toggleReady={toggleReady} managePlayer={managePlayer} leave={leave}/></li> : <li key={item.code} className="mp-waiting-room">
             <div className="mp-waiting-title"><strong>{item.title}</strong><small>{RULES[item.rules]} · {item.seconds} с</small></div>
             <div className="mp-waiting-seats">
