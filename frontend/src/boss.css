@@ -1,0 +1,110 @@
+/* «Босс и Подрывник»: noir theme that matches the card art, round table seating. */
+.tt-app.tt-hat{--boss-bg:#12151c;--boss-panel:#1b1f29;--boss-line:#2c3242;--boss-ink:#ece8dc;--boss-muted:#9aa2b4;--boss-gold:#e6b94c;--boss-blue:#2f6fc0;--boss-red:#d6443a;background:radial-gradient(circle at 50% -10%,#232a3a 0,var(--boss-bg) 55%) fixed,var(--boss-bg);color:var(--boss-ink)}
+.tt-app.tt-hat .tt-header{border-color:var(--boss-line)}
+.tt-app.tt-hat .tt-panel{background:var(--boss-panel);border-color:var(--boss-line)}
+.tt-app.tt-hat .tt-intro{background:linear-gradient(120deg,#1e2a44,#3a1f25)}
+.tt-app.tt-hat .tt-title p,.tt-app.tt-hat .tt-panel>p,.tt-app.tt-hat .tt-muted,.tt-app.tt-hat .tt-eyebrow,.tt-app.tt-hat .tt-section-heading>span{color:var(--boss-muted)}
+.tt-app.tt-hat .tt-timer{background:#1f2533;border-color:var(--boss-line);color:var(--boss-ink)}
+.tt-app.tt-hat .tt-timer.urgent{background:#3a1d1d;color:#ff8a7a}
+.tt-app.tt-hat button{background:var(--boss-ink);border-color:var(--boss-ink);color:#151820}
+.tt-app.tt-hat button.secondary,.tt-app.tt-hat .tt-header button{background:transparent;color:var(--boss-ink);border-color:#3a4256}
+.tt-app.tt-hat button.accent{background:var(--boss-gold);border-color:var(--boss-gold);color:#1b1608}
+.tt-app.tt-hat button:focus-visible,.tt-app.tt-hat input:focus-visible,.tt-app.tt-hat select:focus-visible{outline-color:var(--boss-gold)}
+.tt-app.tt-hat input,.tt-app.tt-hat select{background:#141821;border-color:#343b4d;color:var(--boss-ink)}
+.tt-app.tt-hat .tt-roster>span{background:#232836}
+.tt-app.tt-hat .tt-roster b{color:var(--boss-gold)}
+.tt-app.tt-hat .tt-chat p{background:#232836}
+.tt-app.tt-hat .tt-chat p.mine{background:#2a2f22}
+.tt-app.tt-hat .tt-chat b{color:var(--boss-gold)}
+.tt-app.tt-hat .tt-log p{color:var(--boss-muted);border-color:var(--boss-line)}
+.tt-app.tt-hat .tt-error{background:#3a1d1d;color:#ffb3a8}
+.tt-app.tt-hat .tt-victory{background:linear-gradient(120deg,#1e2a44,#3a1f25);border:1px solid var(--boss-line)}
+.tt-app.tt-hat .player-identity-name{color:inherit}
+.tt-app.tt-hat .player-identity-icon{background:#2d3444;color:var(--boss-ink)}
+
+/* Cards */
+.boss-card{display:block;flex:none;aspect-ratio:3/5;border-radius:8%/5%;object-fit:cover;box-shadow:0 6px 18px #0007;user-select:none}
+.boss-card-xs{width:34px}.boss-card-sm{width:84px}.boss-card-md{width:120px}.boss-card-lg{width:150px}
+.boss-back{position:relative;display:grid;place-items:center;background:repeating-linear-gradient(45deg,#232a38 0 6px,#1c2230 6px 12px);border:2px solid #3b4357;color:#6f7890}
+.boss-back.blue{background:repeating-linear-gradient(45deg,#2363b0 0 6px,#1d579d 6px 12px);border-color:#5d93d6;color:#cfe0ff}
+.boss-back.red{background:repeating-linear-gradient(45deg,#d1453a 0 6px,#bb3a31 6px 12px);border-color:#f08a7e;color:#ffe0db}
+.boss-back i{font-style:normal;font-size:1.1em}
+.boss-card-lg.boss-back i{font-size:34px}
+.boss-deck{display:flex;gap:10px;overflow-x:auto;padding:6px 2px 16px;margin:8px 0 14px;scrollbar-width:thin}
+.boss-deck .boss-card{transition:transform .2s}
+.boss-deck .boss-card:hover{transform:translateY(-6px) rotate(-2deg)}
+
+/* Private hand */
+.boss-hand{display:flex;gap:28px;align-items:center}
+.boss-hand h2{margin:10px 0;font-size:24px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.boss-hand p{font-size:14px;line-height:1.6;color:var(--boss-muted);margin:0 0 10px}
+.boss-hand p b{color:var(--boss-ink)}
+.boss-hand-info{min-width:0;flex:1}
+.boss-team{font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding:5px 9px;border-radius:6px}
+.boss-team.blue{background:#1f3d68;color:#cfe0ff}.boss-team.red{background:#5b2121;color:#ffd5cf}
+.tt-app.tt-hat .boss-flip{padding:0;border:0;background:none;min-height:0;perspective:900px;flex:none;border-radius:12px}
+.boss-flip-inner{display:grid;transition:transform .55s cubic-bezier(.3,.7,.3,1);transform-style:preserve-3d}
+.boss-flip-inner>*{grid-area:1/1;backface-visibility:hidden}
+.boss-flip-inner>*:last-child{transform:rotateY(180deg)}
+.boss-flip.is-open .boss-flip-inner{transform:rotateY(180deg)}
+.boss-check{display:flex;gap:12px;align-items:center;padding:10px 12px;background:#232836;border-radius:10px;margin-bottom:12px}
+.boss-check p{margin:0}
+
+/* Table */
+.boss-layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,1fr);gap:20px;align-items:start}
+.boss-table-panel{padding:18px}
+.boss-ring{position:relative;width:min(100%,600px);aspect-ratio:1;margin:0 auto;--seat:96px}
+.boss-felt{position:absolute;inset:17%;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:12%;background:radial-gradient(circle at 50% 38%,#2f6a4c 0,#1d4532 60%,#143224 100%);border:14px solid #5b3b22;box-shadow:0 0 0 3px #2b1b0f,inset 0 0 40px #0009,0 20px 50px #0008}
+.boss-felt strong{font-size:22px;letter-spacing:-.02em}
+.boss-felt small{font-size:12px;color:#bcd3c4}
+.boss-felt-room{font-size:10px;font-weight:800;letter-spacing:.16em;color:#9fc0ac}
+.boss-felt-leader{font-size:13px;font-weight:700;color:var(--boss-gold);overflow-wrap:anywhere}
+.boss-seat{position:absolute;width:var(--seat);transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px 6px;border-radius:14px;background:#202533e6;border:1px solid #343b4e;color:var(--boss-ink);font:inherit;text-align:center;transition:border-color .15s,box-shadow .15s,transform .15s}
+.tt-app.tt-hat button.boss-seat{min-height:0;padding:8px 4px 6px;background:#202533e6;border-color:#343b4e;color:var(--boss-ink);font-weight:400}
+.tt-app.tt-hat button.boss-seat:hover{border-color:#5a6380;transform:translate(-50%,-52%)}
+.boss-seat.is-me{border-color:#4a6a8a}
+.boss-seat.is-hat{border-color:var(--boss-gold);box-shadow:0 0 0 1px var(--boss-gold),0 0 18px #e6b94c40}
+.tt-app.tt-hat .boss-seat.is-selected{border-color:#fff;box-shadow:0 0 0 2px #fff,0 0 22px #fff5}
+.boss-seat.is-key{border-color:#ff6b5e;box-shadow:0 0 0 2px #ff6b5e}
+.boss-seat .player-identity{display:flex;flex-direction:column;gap:3px;margin:0;max-width:100%}
+.boss-seat .player-identity-name{font-size:11px;text-align:center;line-height:1.2;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.boss-seat .player-identity-icon{display:none}
+.boss-hat{position:absolute;top:-16px;right:-6px;font-size:22px;filter:drop-shadow(0 2px 3px #000a)}
+.boss-seat-tags{display:flex;flex-wrap:wrap;gap:3px;justify-content:center}
+.boss-seat-tags em{font-style:normal;font-size:9px;font-weight:700;padding:2px 5px;border-radius:5px;background:#2f3647;color:var(--boss-muted)}
+.boss-seat-tags em.vote{background:#4a3c14;color:var(--boss-gold)}
+.boss-seat-tags em.count{background:#e6b94c;color:#1b1608}
+.boss-seat-tags em.blue{background:#1f3d68;color:#cfe0ff}.boss-seat-tags em.red{background:#5b2121;color:#ffd5cf}
+.boss-hint{text-align:center;color:var(--boss-muted);font-size:13px;line-height:1.6;margin:14px 0 4px}
+.boss-hint.strong{color:var(--boss-gold);font-weight:700}
+.boss-actionbar{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding:12px;background:#232836;border-radius:12px;font-size:14px}
+.boss-chat .tt-chat{height:440px}
+.boss-final{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.boss-final .tt-panel{padding:14px}
+.boss-final .boss-ring{--seat:88px}
+.boss-final .boss-seat .boss-card-xs{width:46px}
+
+/* Bigger rooms need smaller seats */
+.boss-ring.n7{--seat:88px}.boss-ring.n8,.boss-ring.n9{--seat:80px}
+
+@media(max-width:1000px){
+ .boss-layout,.boss-final{grid-template-columns:1fr}
+ .boss-chat .tt-chat{height:300px}
+}
+@media(max-width:600px){
+ .boss-hand{flex-direction:column;align-items:stretch;text-align:left;gap:16px}
+ .tt-app.tt-hat .boss-flip{align-self:center}
+ .boss-card-lg{width:130px}
+ .boss-ring{--seat:70px}
+ .boss-ring.n7,.boss-ring.n8,.boss-ring.n9,.boss-final .boss-ring{--seat:62px}
+ .boss-felt{inset:20%;border-width:9px;padding:8%}
+ .boss-felt strong{font-size:16px}
+ .boss-felt small,.boss-felt-leader{font-size:11px}
+ .boss-seat{padding:6px 3px 4px;border-radius:10px}
+ .boss-seat .boss-card-xs{width:26px}
+ .boss-seat .player-identity-name{font-size:10px}
+ .boss-seat-tags em{font-size:8px;padding:1px 4px}
+ .boss-hat{font-size:18px;top:-12px}
+ .boss-table-panel{padding:10px}
+}
+@media(prefers-reduced-motion:reduce){.boss-flip-inner,.boss-seat,.boss-deck .boss-card{transition:none}}

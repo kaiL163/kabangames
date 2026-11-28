@@ -7,6 +7,7 @@ import time
 COUNTRIES=['🇺🇸 США','🇷🇺 Россия','🇨🇳 Китай','🇩🇪 Германия','🇯🇵 Япония','🇧🇷 Бразилия','🇮🇳 Индия','🇸🇦 Саудовская Аравия']
 ROLES={'boss':'Босс','saboteur':'Подрывник','commissar':'Комиссар','quiet':'Тихоня','spy':'Шпион','civilian':'Мирный'}
 BOSS_PLAYER_COUNTS = (10, 14, 18)
+HAT_PERSONAL = {'seat','ready','chat','show','check','vote','send'}
 
 def names(room):return {room['host']:room['host_name'],**{t:p['name'] for t,p in room['players'].items()}}
 def log(g,text,scope='all'):g['log'].append({'id':secrets.token_hex(6),'text':text,'scope':scope});g['log']=g['log'][-200:]
@@ -50,6 +51,7 @@ def finish_hat(g):
     log(g,'Победа '+('красных: Босс и Подрывник вместе.' if g['winner']=='red' else 'синих: Босс и Подрывник в разных комнатах.'))
 def exchange(g):
     for r,pid in g['sent'].items():by_id(g,pid)['room']='B' if r=='A' else 'A'
+    log(g,f"Обмен {g['round']}: {by_id(g,g['sent']['A'])['name']} уходит в комнату B, {by_id(g,g['sent']['B'])['name']} — в комнату A.")
     if g['round']==3:finish_hat(g);return
     g.update(round=g['round']+1,phase='play',deadline=time.time()+g['seconds'],votes={},sent={})
     for r in ('A','B'):
@@ -96,7 +98,8 @@ def tick(g):
 def action(room,token,b):
     g=room['tabletop'];tick(g);kind=b['action'];host=token==room['host']
     require(b['instance']==g['instance'],'Партия уже сменилась. Обновите страницу.')
-    require(b['revision']==g['revision'],'Состояние изменилось. Повторите действие.')
+    # Personal moves in «Босс» are validated on their own; only shared controls need the exact revision.
+    if not (g['kind']=='boss' and kind in HAT_PERSONAL):require(b['revision']==g['revision'],'Состояние изменилось. Повторите действие.')
     if kind=='reset':
         require(host,'Только ведущий может начать новую партию');setup(room,g['kind']);return
     if g['phase']=='setup':
@@ -239,6 +242,10 @@ def view(room,token):
         data['players']=[{'id':x['id'],'name':x['name'],'room':x.get('room'),'color':x.get('color') if finished or x.get('shown') else None,**({'role':x['role'],'allegiance':x['allegiance']} if finished else {})} for x in members(g) if setup_phase or finished or scope and x.get('room')==scope]
         data['messages']=[m for m in g['messages'] if finished or m['room']==scope]
         data['my_vote']=g.get('votes',{}).get(p['id']) if p else None
+        voters={x['id'] for x in members(g) if scope and x.get('room')==scope}
+        data['vote_counts']={}
+        for voter,choice in g.get('votes',{}).items():
+            if voter in voters and g['phase']=='play':data['vote_counts'][choice]=data['vote_counts'].get(choice,0)+1
     else:
         gm=token==room['host'] and bool(p and p['team']=='gm')
         own=team(g,p['team']) if p and not setup_phase else None

@@ -8,9 +8,9 @@ from types import SimpleNamespace
 from fastapi import HTTPException
 
 try:
-    from . import codenames, colonist, monopoly, party, quiz, spy_game, tabletop, writing_game
+    from . import boss_bots, codenames, colonist, monopoly, party, quiz, spy_game, tabletop, writing_game
 except ImportError:
-    import codenames, colonist, monopoly, party, quiz, spy_game, tabletop, writing_game
+    import boss_bots, codenames, colonist, monopoly, party, quiz, spy_game, tabletop, writing_game
 
 
 TEST_CODE = 'TEST'
@@ -64,7 +64,7 @@ def create(owner_id, mode, bot_count, room):
     for i in range(1, bot_count + 1):
         token = secrets.token_urlsafe(32)
         tokens[f'bot{i}'] = token
-        room['players'][token] = {'name': f'Бот {i}', 'seen': time.monotonic()}
+        room['players'][token] = {'name': f'Бот {i}', 'seen': time.monotonic(), 'bot': True}
     session = Sandbox(secrets.token_hex(16), owner_id, mode, {TEST_CODE: room}, tokens)
     sessions[session.id] = session
     return session
@@ -92,6 +92,8 @@ def step(session, seat, detective_step):
         return step_codenames(room, bots)
     if room.get('tabletop'):
         game = room['tabletop']
+        if game['kind'] == 'boss':
+            return boss_bots.step(room, bots)
         if game['kind'] == 'domination' and game['phase'] == 'dev' and session.seats[seat] != room['host']:
             current = game['members'].get(session.seats[seat], {}).get('team')
             bots = [token for token in bots if game['members'].get(token, {}).get('team') != current]
@@ -200,6 +202,16 @@ def step_spy(room, game, bots):
         party.action(room, game['spy'], 'locate', spy_game.LOCATIONS[0])
         return 1
     return 0
+
+
+def autoplay_boss(session, viewer):
+    """Bots in a «Босс» test room act on their own, one move every second or two."""
+    room = session.room
+    game = room.get('tabletop')
+    if not game or game['kind'] != 'boss':
+        return 0
+    bots = [token for token, player in room['players'].items() if player.get('bot') and token != viewer]
+    return boss_bots.step(room, bots, paced=True)
 
 
 def step_codenames(room, bots):

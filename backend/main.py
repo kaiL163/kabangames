@@ -403,6 +403,9 @@ async def state(body: Credentials, request: Request):
         prune()
         room = get_room(body.code)
         is_host = authenticate(room, body.token)
+        if (test := sandbox.active_room.get()) is not None:
+            try: sandbox.autoplay_boss(test, body.token)
+            except ValueError: pass
         state = room['state']
         if state is not None and not is_host:
             state = {k: v for k, v in state.items() if k not in ('host_prompt', 'host_answer')}

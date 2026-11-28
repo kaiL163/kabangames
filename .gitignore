@@ -10,3 +10,5 @@ dist/
 *.tar.gz
 server.js
 output/
+reference/
+frontend/src/car-logo.css

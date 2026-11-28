@@ -81,6 +81,40 @@ class TabletopTests(unittest.TestCase):
     def test_hat_timeout_does_not_skip_exchange(self):
         r=self.start();g=r['tabletop'];g['deadline']=0;tt.tick(g)
         self.assertEqual(g['phase'],'exchange');self.assertEqual(g['round'],1)
+    def test_personal_moves_survive_bot_activity(self):
+        r=self.start();g=r['tabletop'];p=g['members']['p0']
+        stale=g['revision'];self.act(r,'p1','chat',text='hi')
+        mate=next(x for x in tt.members(g) if x['room']==p['room'] and x!=p)
+        tt.action(r,'p0',{'instance':g['instance'],'revision':stale,'action':'vote','target':mate['id']})
+        self.assertEqual(tt.view(r,'p0')['vote_counts'],{mate['id']:1})
+        other=next(t for t,x in g['members'].items() if x['room']!=p['room'])
+        self.assertEqual(tt.view(r,other)['vote_counts'],{})
+    def test_exchange_is_logged_for_everyone(self):
+        r=self.start();g=r['tabletop'];self.act(r,'p0','advance')
+        a=tt.by_id(g,g['hats']['A']);b=tt.by_id(g,g['hats']['B'])
+        self.act(r,self.token(r,a),'send',target=a['id']);self.act(r,self.token(r,b),'send',target=b['id'])
+        self.assertIn(a['name'],g['log'][-2]['text']);self.assertEqual(g['log'][-2]['scope'],'all')
+    def test_bots_play_full_game(self):
+        import random
+        from backend import boss_bots
+        for count in (10,14,18):
+            room={'host':'h','host_name':'Host','players':{f'b{i}':{'name':f'Bot {i}','bot':True} for i in range(count)}}
+            tt.setup(room,'boss');rng=random.Random(count);bots=list(room['players']);g=room['tabletop']
+            boss_bots.step(room,bots,rng=rng)
+            tt.action(room,'h',{'action':'start','instance':g['instance'],'revision':g['revision']})
+            for _ in range(3):
+                for _ in range(5):boss_bots.step(room,bots,rng=rng)
+                self.assertTrue(g['votes'])
+                tt.action(room,'h',{'action':'advance','instance':g['instance'],'revision':g['revision']})
+                boss_bots.step(room,bots,rng=rng);boss_bots.step(room,bots,rng=rng)
+            self.assertEqual(g['phase'],'finished')
+            self.assertFalse(any(p['role']=='quiet' and p['shown'] for p in tt.members(g)))
+    def test_paced_bots_take_one_move_at_a_time(self):
+        from backend import boss_bots
+        room={'host':'h','host_name':'Host','players':{f'b{i}':{'name':f'Bot {i}','bot':True} for i in range(10)}}
+        tt.setup(room,'boss')
+        self.assertEqual(boss_bots.step(room,list(room['players']),paced=True),1)
+        self.assertEqual(boss_bots.step(room,list(room['players']),paced=True),0)
     def test_world_start_capacity_and_ownership(self):
         r=self.room('domination',6)
         r['players']['p6']={'name':'Player 6'}
