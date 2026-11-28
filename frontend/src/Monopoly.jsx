@@ -261,7 +261,7 @@ export function MonopolyHub({room, data, city, create, join, onAction, toggleRea
         </section>
       </aside>
       <div className="mp-main">
-        <section className="mp-hero">
+        <section className="mp-hero theme-keep">
           <div>
             <h1>Монополия</h1>
             <p className="mp-hero-copy">Покупай кварталы, торгуй с друзьями и развивай свой город.</p>
@@ -916,7 +916,7 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
   if (!game) return <main className="mp-app"><p role="status">Подключаемся к партии…</p></main>
   const action = (name, fields) => onAction({action:name, match_id:game.id, rev:game.rev, ...fields})
   const playing = game.me !== null && !game.players?.[game.me]?.eliminated && game.phase !== 'finished'
-  return <main className={`mp-app${game.phase !== 'lobby' ? ' mp-live' : ''}`}>
+  return <main className={`mp-app${game.phase !== 'lobby' ? ' mp-live theme-keep' : ''}`}>
     {game.phase === 'lobby' && <Nav room={room} city={game}/>}
     {error && <p className="mp-error" role="alert">{error}</p>}
     {game.phase === 'lobby' ? <section className="mp-card mp-wait-row is-own mp-lobby-page">

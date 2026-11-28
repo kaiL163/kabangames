@@ -1,3 +1,4 @@
+import {ThemeToggle} from './Theme.jsx'
 import React, {createContext, useContext, useEffect, useState} from 'react'
 import {Link, Navigate, useNavigate, useSearchParams} from 'react-router-dom'
 import './account.css'
@@ -92,10 +93,12 @@ export function AccountLink({game = false}) {
   const {profile, loading, loadError, previewAvatar} = useAccount()
   const className = game ? 'account-nav game-account-link' : 'account-nav'
   const showProfile = profile || ((loading || loadError) && previewAvatar)
-  if (loading && !previewAvatar) return <span className={`${className} account-nav-pending`} aria-hidden="true">Аккаунт</span>
-  return showProfile
-    ? <Link className={className} to="/profile" title={profile?.nickname}><Avatar id={profile?.avatar ?? previewAvatar}/>Профиль</Link>
-    : <Link className={className} to="/account/login">Аккаунт</Link>
+  const link = loading && !previewAvatar
+    ? <span className={`${className} account-nav-pending`} aria-hidden="true">Аккаунт</span>
+    : showProfile
+      ? <Link className={className} to="/profile" title={profile?.nickname}><Avatar id={profile?.avatar ?? previewAvatar}/>Профиль</Link>
+      : <Link className={className} to="/account/login">Аккаунт</Link>
+  return <><ThemeToggle/>{link}</>
 }
 
 export function AccountPage({mode, returnTo}) {
