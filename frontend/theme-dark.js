@@ -10,8 +10,9 @@ import path from 'node:path'
 const DARK = ':where(:root[data-theme="dark"])'
 const SKIP_FILES = new Set(['boss.css']) // already a dark noir design in both themes
 // .tt-hat is already dark; captions over illustrations must stay light on the picture.
-const SKIP_SELECTOR = /\.tt-hat\b|\.party-hero-art figcaption/
-const COLOR_PROPS = /^(color|background|background-color|background-image|border|border-(top|right|bottom|left|block|inline)(-color)?|border-color|outline|outline-color|box-shadow|text-shadow|fill|stroke|caret-color|text-decoration|text-decoration-color|column-rule|accent-color|scrollbar-color|--.+)$/
+const SKIP_SELECTOR = /\.tt-hat\b|\.party-hero-art\b/
+const COLOR_PROPS = /^(color|background|background-color|background-image|border(-(top|right|bottom|left|block|inline)(-(start|end))?)?(-color)?|outline|outline-color|box-shadow|text-shadow|filter|fill|stroke|stop-color|flood-color|caret-color|text-decoration|text-decoration-color|column-rule|accent-color|scrollbar-color|-webkit-text-stroke|-webkit-text-stroke-color|-webkit-tap-highlight-color|--.+)$/
+const SHORTHAND = /^(border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|background|outline|text-decoration|column-rule)$/
 const INK_HUE = 234
 const TOKEN = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|rgba?\([^)]*\)|\b(?:white|black)\b/gi
 
@@ -111,6 +112,12 @@ function accentOnInk(rule, vars) {
   return Boolean(fg && bg && isAccent(fg) && toHsl(bg)[2] < .25 && chroma(bg) < .1)
 }
 
+// Translucent dark plate with light text, e.g. a label laid over a picture: keep it exactly as it is.
+function overlayLabel(rule, vars) {
+  const fg = firstColor(rule, /^color$/, vars), bg = firstColor(rule, /^background(-color)?$/, vars)
+  return Boolean(fg && bg && bg[3] < 1 && bg[3] > .4 && toHsl(bg)[2] < .3 && toHsl(fg)[2] > .75)
+}
+
 // Anything inside .theme-keep (an immersive game screen with its own art) keeps the light colours.
 const KEEP = ':where(:not(.theme-keep, .theme-keep *))'
 const PSEUDO_ELEMENT = /(?:::?(?:before|after|placeholder|selection|marker|backdrop|file-selector-button|first-line|first-letter)|::-(?:webkit|moz)-[\w-]+)(?:\([^)]*\))?$/
@@ -145,14 +152,25 @@ export default function darkTheme({srcDir}) {
         rules.push(rule)
       })
       for (const rule of rules) {
+        if (overlayLabel(rule, vars)) continue
         const keepText = accentBackground(rule, vars), keepBackground = accentOnInk(rule, vars)
-        const decls = []
+        const decls = [], families = new Set()
         for (const node of rule.nodes ?? []) {
-          if (node.type !== 'decl' || !COLOR_PROPS.test(node.prop)) continue
-          if (keepText && node.prop === 'color') continue
-          if (keepBackground && /^background(-color)?$/.test(node.prop)) continue
-          const value = transform(node.value, {shadow: /shadow$/.test(node.prop)})
-          if (value !== node.value) decls.push(node.clone({value}))
+          if (node.type !== 'decl') continue
+          const family = node.prop.match(SHORTHAND)?.[1]
+          let value = node.value
+          if (COLOR_PROPS.test(node.prop) && !(keepText && node.prop === 'color') &&
+              !(keepBackground && /^background(-color)?$/.test(node.prop))) {
+            value = transform(node.value, {shadow: /shadow$|^filter$/.test(node.prop)})
+          }
+          if (value !== node.value) {
+            decls.push(node.clone({value}))
+            if (family && SHORTHAND.test(node.prop) && node.prop === family) families.add(family)
+          } else if ([...families].some(f => node.prop.startsWith(f + '-'))) {
+            // A shorthand in the twin resets its longhands, so the longhands that followed it in the
+            // original rule (border-bottom:0, background-size:cover…) must follow it in the twin too.
+            decls.push(node.clone())
+          }
         }
         if (!decls.length) continue
         const twin = rule.clone({selector: scope(rule.selector)})

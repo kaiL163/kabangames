@@ -7,6 +7,9 @@ function current(){return document.documentElement.dataset.theme==='dark'?'dark'
 
 export function applyTheme(theme){
  const root=document.documentElement
+ // Without this, buttons with colour transitions fade from the old theme and flash light borders.
+ root.classList.add('theme-switching')
+ requestAnimationFrame(()=>requestAnimationFrame(()=>root.classList.remove('theme-switching')))
  if(theme==='dark')root.dataset.theme='dark'
  else delete root.dataset.theme
  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',META[theme])
