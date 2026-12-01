@@ -140,6 +140,7 @@ MAX_DEALS = 8
 # Must match the frontend board animation: dice tumble, then one hop per tile.
 DICE_SECONDS = 1.4
 STEP_SECONDS = 0.24
+JUMP_SECONDS = 1.3  # the token rests on Chance or Arrest, then flies to jail or Start
 
 
 def require(condition, message):
@@ -213,9 +214,25 @@ def restore(game):
     settle_turn(game, time.time())
 
 
+def reveal_at(game):
+    """Server time when the event being logged happens on screen (the token gets there), or None for right now."""
+    at = game.get('reveal_at')
+    return at if at and at > time.time() else None
+
+
+def gain(game, seat, amount):
+    """Money in: the card on screen grows when the token reaches the place that pays."""
+    game['players'][seat]['cash'] += amount
+    if (at := reveal_at(game)) is not None:
+        game.setdefault('cash_events', []).append(dict(seat=seat, amount=amount, at=at))
+
+
 def feed(game, text, name=None, tone=None):
     items = game.setdefault('feed', game.get('chat', [])[:])
-    items.append(dict(id=secrets.token_hex(6), name=name, text=text, tone=tone))
+    item = dict(id=secrets.token_hex(6), name=name, text=text, tone=tone)
+    if name is None and (at := reveal_at(game)) is not None:
+        item['at'] = at
+    items.append(item)
     del items[:-80]
 
 
@@ -233,7 +250,8 @@ def items_text(game, tiles, cash):
 
 def phase(game, name, now, duration=None):
     game['phase'] = name
-    game['deadline'] = now + (duration or game['settings']['seconds'])
+    # The clock starts when the token has finished walking.
+    game['deadline'] = max(now, game.get('moving_until', 0)) + (duration or game['settings']['seconds'])
 
 
 def start(room, now):
@@ -349,20 +367,35 @@ def transfer_cash(game, seat, amount, creditor):
         game['players'][creditor]['cash'] += amount
 
 
-def charge(game, amount, creditor, now, *, steps_after_payment=None):
-    seat = game['active']
-    if game['players'][seat]['cash'] < amount:
-        game['debt'] = dict(amount=amount, creditor=creditor, steps_after_payment=steps_after_payment)
-        phase(game, 'debt', now)
+def charge(game, amount, creditor, now, *, reason='', steps_after_payment=None):
+    """A bill waits for the player: «Оплатить» or «Сдаться». Short of money, sell branches or mortgage first."""
+    game['debt'] = dict(amount=amount, creditor=creditor, steps_after_payment=steps_after_payment, reason=reason)
+    phase(game, 'debt', now)
+
+
+def pay_debt(game, now):
+    seat, debt = game['active'], game['debt']
+    game['debt'] = None
+    transfer_cash(game, seat, debt['amount'], debt['creditor'])
+    reason = f" {debt['reason']}" if debt.get('reason') else ''
+    log(game, f"{game['players'][seat]['name']} платит {money(debt['amount'])}{reason}.", important=True, tone='loss')
+    if debt.get('steps_after_payment'):
+        advance(game, debt['steps_after_payment'], now)
     else:
-        transfer_cash(game, seat, amount, creditor)
-        if steps_after_payment:
-            advance(game, steps_after_payment, now)
-        else:
-            phase(game, 'manage', now)
+        phase(game, 'manage', now)
+        settle_turn(game, now)
+
+
+def relocating(game, player):
+    """The token is still on the tile it walked to this roll, so a jump to jail or Start comes after a pause."""
+    landing = game.get('landing') or {}
+    return landing.get('roll') == game.get('last_roll') and landing.get('tile') == player['position'] \
+        and landing.get('seat') == game['active']
 
 
 def send_to_jail(game, player, now):
+    if relocating(game, player):
+        game['moving_until'] = game.get('moving_until', now) + JUMP_SECONDS
     player.update(position=DETENTION, detained=3)
     next_turn(game, now)
 
@@ -377,20 +410,23 @@ def draw_chance(game, player, now):
     deck = chance_deck(game)
     card = deck.pop(0)
     message, amount = CHANCE[card]
-    game['chance_notice'] = dict(player=player['name'], text=message)
+    game['chance_notice'] = dict(player=player['name'], text=message, at=reveal_at(game))
     log(game, f"Шанс · {player['name']}: {message}", important=True)
     if card == 'release':
         player['release_card'] = True
         return
     deck.append(card)
     if amount < 0:
-        charge(game, -amount, None, now)
+        charge(game, -amount, None, now, reason='по карточке «Шанс»')
     elif card == 'start':
-        player.update(position=0, cash=player['cash'] + START_BONUS)
+        if relocating(game, player):
+            game['moving_until'] = game.get('moving_until', now) + JUMP_SECONDS
+        player['position'] = 0
+        gain(game, game['active'], START_BONUS)
     elif card == 'jail':
         send_to_jail(game, player, now)
     else:
-        player['cash'] += amount
+        gain(game, game['active'], amount)
 
 
 def eliminate(game, seat, creditor):
@@ -424,6 +460,8 @@ def roll(game, now):
     game['last_roll'] = game['turn']
     game['last_roller'] = game['active']
     game.pop('chance_notice', None)
+    # Everything this roll causes shows up after the dice stop, or later when the token gets there.
+    game.update(cash_events=[], reveal_at=now + DICE_SECONDS, landing=None)
     double = dice[0] == dice[1]
     if player['detained']:
         player['detained'] = max(0, int(player['detained']) - 1)
@@ -433,7 +471,7 @@ def roll(game, now):
                 next_turn(game, now)
             else:
                 log(game, f"{player['name']} должен заплатить {money(BAIL)} за выход из тюрьмы.")
-                charge(game, BAIL, None, now, steps_after_payment=sum(dice))
+                charge(game, BAIL, None, now, reason='за выход из тюрьмы', steps_after_payment=sum(dice))
             return
         player['detained'] = 0
         double = False
@@ -456,10 +494,14 @@ def advance(game, steps, now):
     player = game['players'][game['active']]
     position = player['position'] + steps
     if position >= len(BOARD):
-        player['cash'] += START_BONUS
+        game['reveal_at'] = now + DICE_SECONDS + STEP_SECONDS * (len(BOARD) - player['position'])  # the hop onto Start
+        gain(game, game['active'], START_BONUS)
         log(game, f"{player['name']} проходит «Старт» и получает {money(START_BONUS)}.", important=True, tone='gain')
-        game['bonus_notice'] = dict(id=secrets.token_hex(6), seat=game['active'], amount=START_BONUS, text='за проход «Старта»', roll=game.get('last_roll'))
+        game['bonus_notice'] = dict(id=secrets.token_hex(6), seat=game['active'], amount=START_BONUS, text='за проход «Старта»',
+                                    roll=game.get('last_roll'), at=reveal_at(game))
+    game['reveal_at'] = game['moving_until']
     player['position'] = position % len(BOARD)
+    game['landing'] = dict(seat=game['active'], tile=player['position'], roll=game.get('last_roll'))
     key = str(player['position'])
     tile = BOARD[player['position']]
     kind = tile['kind']
@@ -473,16 +515,17 @@ def advance(game, steps, now):
             log(game, f"«{tile['name']}» в залоге — аренда не платится.", important=True, tone='info')
         elif asset['owner'] != game['active']:
             rent = rent_for(game, key, sum(game.get('dice') or (0, 0)) or steps)
-            log(game, f"{player['name']} платит {money(rent)} аренды игроку {game['players'][asset['owner']]['name']} за «{tile['name']}».",
-                important=True, tone='loss')
-            charge(game, rent, asset['owner'], now)
+            owner = game['players'][asset['owner']]['name']
+            log(game, f"{player['name']} попадает на «{tile['name']}» игрока {owner}: аренда {money(rent)}.", important=True, tone='info')
+            charge(game, rent, asset['owner'], now, reason=f"аренды игроку {owner} за «{tile['name']}»")
     elif kind == 'tax':
-        log(game, f"{player['name']} платит сбор {money(TAX)}.", important=True, tone='loss')
-        charge(game, TAX, None, now)
+        log(game, f"{player['name']} попадает на «{tile['name']}»: сбор {money(TAX)}.", important=True, tone='info')
+        charge(game, TAX, None, now, reason='городского сбора')
     elif kind == 'bonus':
-        player['cash'] += BONUS
+        gain(game, game['active'], BONUS)
         log(game, f"{player['name']} получает премию {money(BONUS)}.", important=True, tone='gain')
-        game['bonus_notice'] = dict(id=secrets.token_hex(6), seat=game['active'], amount=BONUS, text='городская премия', roll=game.get('last_roll'))
+        game['bonus_notice'] = dict(id=secrets.token_hex(6), seat=game['active'], amount=BONUS, text='городская премия',
+                                    roll=game.get('last_roll'), at=reveal_at(game))
     elif kind == 'inspection':
         log(game, f"{player['name']} отправляется в тюрьму.", important=True, tone='jail')
         send_to_jail(game, player, now)
@@ -538,7 +581,8 @@ def allowed(game, seat):
         return {}
     player = game['players'][seat]
     stage = game['phase']
-    choices = {'surrender': True, 'offer': stage in ('roll', 'manage')}
+    # Offers are made on your own turn only; answering one is possible any time.
+    choices = {'surrender': True, 'offer': stage in ('roll', 'manage') and seat == game['active']}
     incoming = [deal for deal in deals(game) if deal['buyer'] == seat]
     choices.update(
         accept=[deal['id'] for deal in incoming if stage in ('roll', 'manage') and valid_deal(game, deal)],
@@ -724,10 +768,7 @@ def move(game, seat, body, now, *, auto=False):
     elif action == 'redeem':
         redeem(game, tile, seat)
     elif action == 'pay':
-        debt = game['debt']
-        game['debt'] = None
-        charge(game, debt['amount'], debt['creditor'], now, steps_after_payment=debt.get('steps_after_payment'))
-        settle_turn(game, now)
+        pay_debt(game, now)
     elif action == 'bankrupt':
         bankrupt(game, now)
     elif action == 'surrender':
@@ -927,7 +968,8 @@ def view(room, token):
     result['deals'] = [deal for deal in deals(game) if me is not None and me in (deal['seller'], deal['buyer'])]
     result.update(chance_notice=game.get('chance_notice'), bail=BAIL, last_roll=game.get('last_roll', game['turn']),
                   last_roller=game.get('last_roller'), bonus_notice=game.get('bonus_notice'),
-                  mortgage_turns=MORTGAGE_TURNS.get(game['settings'].get('rules'), MORTGAGE_TURNS['classic']))
+                  mortgage_turns=MORTGAGE_TURNS.get(game['settings'].get('rules'), MORTGAGE_TURNS['classic']),
+                  server_now=time.time(), cash_events=game.get('cash_events', []), landing=game.get('landing'), debt_reason=(game.get('debt') or {}).get('reason'))
     result['players'] = [
         {key: player[key] for key in ('name', 'avatar', 'position', 'cash', 'eliminated', 'bot', 'resigned', 'detained')}
         | {'worth': net_worth(game, seat), 'away': bool(player.get('away'))} for seat, player in enumerate(game['players'])

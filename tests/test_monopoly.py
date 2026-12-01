@@ -56,7 +56,7 @@ class MonopolyRulesTests(unittest.TestCase):
     def test_auction_without_bids_expires(self):
         self.land()
         self.act(0, 'auction')
-        self.assertTrue(city.tick(self.game, 126))
+        self.assertTrue(city.tick(self.game, 140))
         self.assertNotIn('3', self.game['assets'])
         self.assertIsNone(self.game['auction'])
 
@@ -96,6 +96,28 @@ class MonopolyRulesTests(unittest.TestCase):
         self.assertTrue(city.bot_step(self.game))
         self.assertEqual(self.game['assets']['3']['owner'], 0)
         self.assertEqual(self.game['players'][1]['cash'], 15000 + 1200)
+
+    def test_bills_wait_for_payment_and_offers_need_your_turn(self):
+        self.game['assets'] = {'3': {'owner': 1, 'level': 0}}
+        self.game['players'][0]['position'] = 1
+        with patch.object(city.random, 'randint', side_effect=[1, 1]):
+            self.act(0, 'roll')
+        legal = city.allowed(self.game, 0)
+        self.assertTrue(legal['pay'] and legal['surrender'])
+        self.assertEqual(self.game['players'][0]['cash'], 15000)
+        self.assertFalse(city.allowed(self.game, 1)['offer'])
+        self.act(0, 'pay')
+        self.assertEqual(self.game['players'][0]['cash'], 15000 - city.rent_for(self.game, '3', 2))
+        self.assertIn('платит', self.game['feed'][-1]['text'])
+
+    def test_events_show_up_when_the_token_gets_there(self):
+        self.game['players'][0]['position'] = 38
+        with patch.object(city.time, 'time', return_value=105), patch.object(city.random, 'randint', side_effect=[2, 3]):
+            self.act(0, 'roll')
+        start = next(item for item in self.game['feed'] if 'Старт' in item['text'])
+        self.assertAlmostEqual(start['at'], 105 + city.DICE_SECONDS + 2 * city.STEP_SECONDS)
+        self.assertEqual(self.game['cash_events'][0]['amount'], city.START_BONUS)
+        self.assertAlmostEqual(self.game['bonus_notice']['at'], start['at'])
 
     def test_no_turn_limit_until_one_player_is_left(self):
         self.game['turn'] = 5000
@@ -202,7 +224,9 @@ class MonopolyRulesTests(unittest.TestCase):
             city.start(self.room, 100)
         self.game['assets'] = {'1': {'owner': 0, 'level': 0}, '3': {'owner': 1, 'level': 0}, '6': {'owner': 2, 'level': 0}}
         self.act(0, 'offer', give_tiles=['1'], take_cash=400, target=1)
+        self.game['active'] = 2  # offers are made on your own turn
         self.act(2, 'offer', give_tiles=['6'], take_tiles=['3'], target=1)
+        self.game['active'] = 0
         self.act(0, 'offer', give_tiles=['1'], take_cash=500, target=1)
         self.assertEqual(len(self.game['deals']), 2)
         self.assertEqual(len(city.view(self.room, 'guest')['deals']), 2)
@@ -259,6 +283,8 @@ class MonopolyRulesTests(unittest.TestCase):
         self.game['players'][0]['position'] = (target - 5) % 40
         with patch.object(city.random, 'randint', side_effect=[2, 3]):
             self.act(0, 'roll')
+        self.assertEqual(self.game['phase'], 'debt')  # the bill waits for «Оплатить»
+        self.act(0, 'pay')
         self.assertEqual(self.game['players'][1]['cash'], 15000 + 200)
 
     def test_prices_match_the_classic_layout_and_old_saves_scale_up(self):

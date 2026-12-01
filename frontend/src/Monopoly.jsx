@@ -411,6 +411,10 @@ function RoomLobby({game, data, room, action, busy, toggleReady, managePlayer, l
 // Timings match DICE_SECONDS and STEP_SECONDS in backend/monopoly.py, so bots wait for the walk to finish.
 const DICE_MS = THROW_MS
 const STEP_MS = 240
+// JUMP_SECONDS: the token rests on Chance or Arrest, then flies to jail or Start.
+const HOLD_MS = 600
+const FLY_MS = 700
+const JUMP_MS = HOLD_MS + FLY_MS
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 // last_roll defaults to the turn number before anyone rolls, so a roll is identified by turn and dice together.
 const rollKey = game => game?.dice ? `${game.last_roll}:${game.dice.join('-')}` : null
@@ -435,7 +439,7 @@ function tilePosition(index) {
   return [41 - index, 1]
 }
 
-function Board({game, selected, onSelect, trade, controls, children, notice = null, moving = false}) {
+function Board({game, selected, onSelect, trade, controls, children, notice = null, moving = false, serverNow = Infinity}) {
   const active = game.players[game.active]
   const [joinedRoll] = useState(rollKey(game))
   const activeTile = game.board[active.position]
@@ -469,23 +473,34 @@ function Board({game, selected, onSelect, trade, controls, children, notice = nu
           const source = cells[index].getBoundingClientRect()
           return [source.x + source.width / 2 - target.x - target.width / 2, source.y + source.height / 2 - target.y - target.height / 2]
         }
-        const steps = (end - start + cells.length) % cells.length
+        // Chance or Arrest sends the token on: it walks to that tile first, rests, then flies to jail or Start.
+        const landing = game.landing
+        const via = rolled && landing && landing.seat === seat && landing.roll === game.last_roll && landing.tile !== end ? landing.tile : null
+        const walkEnd = via ?? end
+        const steps = (walkEnd - start + cells.length) % cells.length
         // Normal moves hop tile by tile; long jumps (arrest, Chance cards) fly in one arc.
-        const path = steps <= 12 ? Array.from({length: steps + 1}, (_, i) => (start + i) % cells.length) : [start, end]
+        const path = steps <= 12 ? Array.from({length: steps + 1}, (_, i) => (start + i) % cells.length) : [start, walkEnd]
         const hop = calm ? 0 : Math.max(10, target.height * .45)
+        const walkMs = steps <= 12 ? steps * STEP_MS : FLY_MS
+        const total = walkMs + (via == null ? 0 : JUMP_MS)
         const frames = []
         const was = tokenSpots.current[seat], now = spots[seat]
         path.forEach((index, i) => {
           const [x, y] = i === 0 && was && now ? [was[0] - now[0], was[1] - now[1]] : offset(index)
-          frames.push({transform: `translate(${x}px,${y}px)`, offset: i / (path.length - 1)})
+          frames.push({transform: `translate(${x}px,${y}px)`, offset: i / (path.length - 1) * walkMs / total})
           if (i < path.length - 1) {
             const [nx, ny] = offset(path[i + 1])
             frames.push({transform: `translate(${(x + nx) / 2}px,${(y + ny) / 2 - hop * (path.length === 2 && steps > 12 ? 3 : 1)}px)`,
-              offset: (i + .5) / (path.length - 1)})
+              offset: (i + .5) / (path.length - 1) * walkMs / total})
           }
         })
-        token.animate(frames, {duration: steps <= 12 ? steps * STEP_MS : 700, delay: rolled ? DICE_MS : 0,
-          easing: 'linear', fill: 'backwards'})
+        if (via != null) {
+          const [x, y] = offset(via)
+          frames.push({transform: `translate(${x}px,${y}px)`, offset: (walkMs + HOLD_MS) / total})
+          frames.push({transform: `translate(${x / 2}px,${y / 2 - (calm ? 0 : target.height * 1.4)}px)`, offset: (walkMs + HOLD_MS + FLY_MS / 2) / total})
+          frames.push({transform: 'translate(0px,0px)', offset: 1})
+        }
+        token.animate(frames, {duration: total, delay: rolled ? DICE_MS : 0, easing: 'linear', fill: 'backwards'})
       }
     }
     previousPositions.current = positions
@@ -537,7 +552,7 @@ function Board({game, selected, onSelect, trade, controls, children, notice = nu
           </p>}
           {game.dice && <DiceThrow key={rollKey(game)} values={game.dice} animate={rollKey(game) !== joinedRoll} color={COLORS[game.last_roller ?? game.active]}/>}
           {notice}
-          {game.chance_notice && !moving && <div className="mp-chance-notice" role="status">
+          {game.chance_notice && (game.chance_notice.at ? serverNow >= game.chance_notice.at : !moving) && <div className="mp-chance-notice" role="status">
             <strong><span aria-hidden="true">?</span> Шанс · {game.chance_notice.player}</strong>
             <span>{game.chance_notice.text}</span>
           </div>}
@@ -614,7 +629,7 @@ function TradeOffer({game, deal, action, busy, counter}) {
     {incomingDeal && !canAccept && <p className="mp-action-hint">Принять получится после покупки, аукциона или оплаты долга — и если у обоих хватает денег.</p>}
     <div className="mp-choice">
       {incomingDeal && <><button className="mp-primary" disabled={busy || !canAccept} onClick={() => action('accept', {deal_id:deal.id})}>Принять</button>
-        <button disabled={busy} onClick={() => counter(deal)}>Встречное</button>
+        <button disabled={busy || !game.legal?.offer} title={game.legal?.offer ? undefined : 'Встречное предложение — в свой ход'} onClick={() => counter(deal)}>Встречное</button>
         <button disabled={busy} onClick={() => action('decline', {deal_id:deal.id})}>Отклонить</button></>}
       {legal.cancel?.includes(deal.id) && <button disabled={busy} onClick={() => action('cancel', {deal_id:deal.id})}>Отозвать</button>}
     </div>
@@ -702,7 +717,7 @@ function Actions({game, busy, action, leave}) {
   if (!myTurn) return <section className="mp-panel mp-action">
     <h2>Ходит {active.name} {clock}</h2>
     <p className="mp-action-hint">{me?.eliminated ? 'Ты выбыл из партии. Можно досмотреть игру или выйти в меню.'
-      : me ? 'Пока можно изучить поле или предложить обмен через карточку игрока.' : 'Ты наблюдаешь за партией.'}</p>
+      : me ? 'Пока можно изучить поле и ответить на обмены. Предложить свой — в твой ход.' : 'Ты наблюдаешь за партией.'}</p>
   </section>
   if (phase === 'buy') return <section className="mp-panel mp-action mp-decision">
     <h2>Покупаем {tile.name}? {clock}</h2>
@@ -716,19 +731,19 @@ function Actions({game, busy, action, leave}) {
     </div>
     {!legal.buy && <p className="mp-action-hint">Не хватает {money(tile.price - me.cash)} — выставь объект на аукцион.</p>}
   </section>
-  if (phase === 'debt') return <section className="mp-panel mp-action mp-decision is-danger">
-    <h2>Нужно заплатить {money(game.debt.amount)} {clock}</h2>
-    {legal.pay ? <p className="mp-action-hint">Денег хватает — оплати долг, чтобы продолжить.</p>
-      : <p className="mp-action-hint">Не хватает {money(game.debt.amount - me.cash)}. Нажми на свою улицу: продай филиалы или заложи поле.</p>}
+  if (phase === 'debt') return <section className="mp-panel mp-action">
+    <h2>Оплата {money(game.debt.amount)} {clock}</h2>
+    <p className="mp-action-hint">{`Нужно заплатить ${money(game.debt.amount)}${game.debt_reason ? ` ${game.debt_reason}` : ''}.`}
+      {!legal.pay && ` Не хватает ${money(game.debt.amount - me.cash)} — нажми на свою улицу: продай филиалы или заложи поле.`}</p>
     {confirmBankrupt ? <>
-      <p className="mp-action-hint"><strong>Точно сдаёшься?</strong> Деньги и объекты перейдут кредитору, ты выбудешь из партии.</p>
+      <p className="mp-action-hint"><strong>Точно сдаёшься?</strong> Деньги и объекты перейдут {game.debt.creditor == null ? 'банку' : 'кредитору'}, ты выбудешь из партии.</p>
       <div className="mp-choice">
-        <button className="mp-danger" disabled={busy} onClick={() => action('bankrupt')}>Да, банкротство</button>
+        <button className="mp-danger" disabled={busy} onClick={() => action('surrender')}>Да, сдаюсь</button>
         <button disabled={busy} onClick={() => setConfirmBankrupt(false)}>Отмена</button>
       </div>
     </> : <div className="mp-choice">
-      <button className="mp-primary" disabled={busy || !legal.pay} onClick={() => action('pay')}>Оплатить долг</button>
-      <button disabled={busy || !legal.bankrupt} onClick={() => setConfirmBankrupt(true)}>Банкротство</button>
+      <button className="mp-primary" disabled={busy || !legal.pay} onClick={() => action('pay')}>Оплатить {money(game.debt.amount)}</button>
+      <button disabled={busy || !legal.surrender} onClick={() => setConfirmBankrupt(true)}>Сдаться</button>
     </div>}
   </section>
   return <section className="mp-panel mp-action">
@@ -1085,10 +1100,33 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
     seenRoll.current = lastRoll
     watchedRoll.current = lastRoll
     setMoving(true)
-    const timer = setTimeout(() => setMoving(false), DICE_MS + (dice[0] + dice[1]) * STEP_MS)
+    const fresh = data.monopoly
+    const landing = fresh.landing
+    const jumped = landing && landing.roll === fresh.last_roll && fresh.players[landing.seat]?.position !== landing.tile
+    const timer = setTimeout(() => setMoving(false), DICE_MS + (dice[0] + dice[1]) * STEP_MS + (jumped ? JUMP_MS : 0))
     return () => clearTimeout(timer)
   }, [lastRoll])
-  const game = data?.monopoly
+  // Server clock: events of a roll carry the moment the token gets there, and the screen waits for it.
+  const raw = data?.monopoly
+  const serverClock = useRef({stamp: null, offset: 0})
+  if (raw?.server_now && raw.server_now !== serverClock.current.stamp)
+    serverClock.current = {stamp: raw.server_now, offset: raw.server_now * 1000 - Date.now()}
+  const serverNow = (Date.now() + serverClock.current.offset) / 1000
+  const [, setClockTick] = useState(0)
+  const upcoming = raw ? [...(raw.feed || []).map(item => item.at), ...(raw.cash_events || []).map(item => item.at), raw.bonus_notice?.at, raw.chance_notice?.at]
+    .filter(at => at && at > serverNow) : []
+  const nextEvent = upcoming.length ? Math.min(...upcoming) : null
+  useEffect(() => {
+    if (!nextEvent) return
+    const timer = setTimeout(() => setClockTick(tick => tick + 1), Math.max(0, nextEvent - serverNow) * 1000 + 30)
+    return () => clearTimeout(timer)
+  }, [nextEvent])
+  const game = raw && raw.players ? {...raw,
+    feed: (raw.feed || []).filter(item => !item.at || item.at <= serverNow),
+    players: raw.players.map((player, seat) => {
+      const pending = (raw.cash_events || []).filter(item => item.seat === seat && item.at > serverNow).reduce((sum, item) => sum + item.amount, 0)
+      return pending ? {...player, cash: player.cash - pending, worth: player.worth - pending} : player
+    })} : raw
   // While the token still walks, the one who rolled stays highlighted.
   const shownActive = game && moving && game.last_roller != null ? game.last_roller : game?.active
   const seenBonus = useRef(game?.bonus_notice?.id)
@@ -1101,12 +1139,13 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
     if (notice.roll == null || notice.roll !== game.last_roll || rollKey(game) !== watchedRoll.current) return
     setBonus(notice)
   }, [game?.bonus_notice?.id])
+  // The Start bonus pops up the moment the token crosses Start; older notices without a time wait for the walk.
+  const showBonus = Boolean(bonus && (bonus.at ? serverNow >= bonus.at : !moving))
   useEffect(() => {
-    if (!bonus || moving) return
+    if (!showBonus) return
     const timer = setTimeout(() => setBonus(null), 3800)
     return () => clearTimeout(timer)
-  }, [bonus, moving])
-  const showBonus = bonus && !moving
+  }, [showBonus, bonus])
   const live = game && !['lobby', 'finished'].includes(game.phase) && game.me !== null
   const incomingDeals = live ? (game.deals || []).filter(deal => deal.buyer === game.me).length : 0
   useAttention(!live ? null : game.legal?.bid ? 'Аукцион: твоя ставка' : game.active === game.me ? 'Твой ход'
@@ -1158,8 +1197,9 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
                   {seat === game.me
                     ? <button type="button" className="mp-player-menu-action is-danger" autoFocus disabled={!game.legal.surrender || busy}
                       onClick={() => {setPlayerMenu(null); setConfirmSurrender(true)}}>Сдаться</button>
-                    : <button type="button" className="mp-player-menu-action" autoFocus disabled={busy || player.eliminated}
-                      onClick={() => {setPlayerMenu(null); setPartner(seat)}}><span aria-hidden="true">🤝</span>Предложить обмен</button>}
+                    : <><button type="button" className="mp-player-menu-action" autoFocus disabled={busy || player.eliminated || !game.legal?.offer}
+                      onClick={() => {setPlayerMenu(null); setPartner(seat)}}><span aria-hidden="true">🤝</span>Предложить обмен</button>
+                      {!game.legal?.offer && <small className="mp-player-menu-note">Обмен можно предложить только в свой ход.</small>}</>}
                 </div>}
               </li>})}
             </ul>
@@ -1167,7 +1207,7 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
           </section>
           <div className="mp-table">
             <Board notice={showBonus && <div className="mp-bonus-toast" role="status">
-              <span aria-hidden="true">💰</span><b style={{color: COLORS[bonus.seat]}}>{game.players[bonus.seat]?.name}</b> +{money(bonus.amount)}<small>{bonus.text}</small></div>} key={game.id} game={moving ? {...game, active: shownActive} : game} selected={selected} onSelect={selectTile} moving={moving} controls={<>
+              <span aria-hidden="true">💰</span><b style={{color: COLORS[bonus.seat]}}>{game.players[bonus.seat]?.name}</b> +{money(bonus.amount)}<small>{bonus.text}</small></div>} serverNow={serverNow} key={game.id} game={moving ? {...game, active: shownActive} : game} selected={selected} onSelect={selectTile} moving={moving} controls={<>
             {moving && game.phase !== 'finished' ? <section className="mp-panel mp-action" role="status">
               <h2>Бросок кубиков…</h2>
               <p className="mp-action-hint">Фишка идёт по полю — решение появится, когда она встанет на клетку.</p>
