@@ -10,9 +10,9 @@ from types import SimpleNamespace
 from fastapi import HTTPException
 
 try:
-    from . import boss_bots, codenames, colonist, monopoly, party, quiz, spy_game, tabletop, writing_game
+    from . import boss_bots, bunker_game, codenames, colonist, monopoly, party, quiz, spy_game, tabletop, writing_game
 except ImportError:
-    import boss_bots, codenames, colonist, monopoly, party, quiz, spy_game, tabletop, writing_game
+    import boss_bots, bunker_game, codenames, colonist, monopoly, party, quiz, spy_game, tabletop, writing_game
 
 
 TEST_CODE = 'TEST'
@@ -148,6 +148,8 @@ def step_party(room, bots):
     actor = game.get('actor')
     if mode == 'spy':
         return step_spy(room, game, bots)
+    if mode == 'bunker':
+        return step_bunker(room, game, bots)
     if mode == 'reaction':
         if phase != 'signal' or game['trap']:
             return 0
@@ -180,6 +182,30 @@ def step_party(room, bots):
             party.action(room, token, 'vote', option['id'])
         return len(pending)
     return 0
+
+
+def step_bunker(room, game, bots):
+    phase, acted = game['phase'], 0
+    bots = [token for token in bots if token in game['alive']]
+    if phase == 'reveal':
+        for token in bots:
+            while game['phase'] == 'reveal' and game['reveal_done'].get(token, 0) < bunker_game.required(game):
+                hidden = [key for key in bunker_game.TRAIT_KEYS if key not in game['revealed'][token]]
+                party.action(room, token, 'reveal', 'profession' if 'profession' in hidden else random.choice(hidden))
+                acted += 1
+    elif phase == 'discuss':
+        for token in bots:
+            if game['phase'] == 'discuss' and token not in game['early']:
+                party.action(room, token, 'early')
+                acted += 1
+    elif phase in ('vote', 'revote'):
+        for token in bots:
+            if game['phase'] in ('vote', 'revote') and token not in game['votes']:
+                pool = [t for t in (game['candidates'] or game['alive']) if t != token and t not in game['immune']]
+                if pool:
+                    party.action(room, token, 'vote', game['ids'][random.choice(pool)])
+                    acted += 1
+    return acted
 
 
 def step_spy(room, game, bots):

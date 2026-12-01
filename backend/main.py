@@ -150,7 +150,7 @@ class Credentials(BaseModel):
     code: str = Field(max_length=4)
     token: str = Field(max_length=128)
 
-GAME_MODES = {game: {'party': game != 'detective', 'standalone': game == 'detective'} for game in ('detective','quiz','croc','truth','who','finish','twotruths','screenwriter','emoji','truefalse','words','cinema','filmguess','carquiz','spy','reaction')}
+GAME_MODES = {game: {'party': game != 'detective', 'standalone': game == 'detective'} for game in ('detective','quiz','croc','truth','who','finish','twotruths','screenwriter','emoji','truefalse','words','cinema','filmguess','carquiz','spy','reaction','bunker')}
 
 for mode in ('boss','domination'):GAME_MODES[mode]={'party':False,'standalone':True}
 

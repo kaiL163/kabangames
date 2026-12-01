@@ -1,0 +1,120 @@
+/* «Бункер»: a dark shelter, steel panels, amber hazard stripes and a red alarm for the catastrophe. */
+.bk-page{--bk-bg:#141816;--bk-panel:#1e2421;--bk-panel-2:#252c28;--bk-line:#3a443e;--bk-text:#ebe6d6;--bk-muted:#a3ab9f;
+  --bk-amber:#f0b43c;--bk-red:#d4503a;--bk-olive:#7c8f5a;--bk-violet:#9b7fe0;
+  min-height:100vh;background:radial-gradient(ellipse at 50% -10%,#2a3530 0,#141816 60%) fixed,var(--bk-bg);color:var(--bk-text)}
+.bk-wrap{width:min(1320px,calc(100% - 32px));margin:0 auto;padding:0 0 40px}
+.bk-stripes{height:10px;margin:8px 0 14px;border-radius:4px;background:repeating-linear-gradient(-45deg,var(--bk-amber) 0 14px,#1b1d1a 14px 28px);opacity:.9}
+.bk-hud{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.bk-hud>div{padding:9px 12px;border:1px solid var(--bk-line);border-radius:10px;background:var(--bk-panel)}
+.bk-hud small{display:block;color:var(--bk-muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.bk-hud b{font-size:20px;font-weight:850;font-variant-numeric:tabular-nums}
+.bk-hud .is-hot b{color:var(--bk-red)}
+.bk-banner{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px;padding:16px 20px;border-radius:14px;
+  background:linear-gradient(90deg,#2b3029,#1e2421);border:1px solid var(--bk-line);border-left:6px solid var(--bk-amber)}
+.bk-banner.is-vote,.bk-banner.is-revote,.bk-banner.is-exile{border-left-color:var(--bk-red)}
+.bk-banner.is-finished{border-left-color:var(--bk-olive)}
+.bk-banner h1{margin:0 0 4px;font-size:clamp(22px,3vw,32px);line-height:1.1;color:var(--bk-text)}
+.bk-banner p{margin:0;color:var(--bk-muted)}
+.bk-banner .bk-note{margin-top:6px;color:var(--bk-amber)}
+.bk-banner-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.bk-page button{font:inherit;cursor:pointer}
+.bk-banner-actions button,.bk-special button,.bk-feed form button,.bk-traits button,.bk-player .bk-player-foot button{min-height:38px;padding:7px 14px;border:0;border-radius:9px;background:var(--bk-amber);color:#1b1d1a;font-weight:800}
+.bk-banner-actions button.is-on{background:var(--bk-olive);color:#fff}
+.bk-banner-actions .bk-ghost{background:transparent;color:var(--bk-text);border:1px solid var(--bk-line)}
+.bk-page button:disabled{opacity:.5;cursor:default}
+.bk-error{margin:0 0 12px;padding:10px 14px;border-radius:10px;background:#4a1f18;color:#ffd8cf}
+.bk-layout{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:14px;align-items:start}
+.bk-side,.bk-main{display:grid;gap:14px;min-width:0}
+.bk-panel{position:relative;padding:16px;border-radius:14px;background:var(--bk-panel);border:1px solid var(--bk-line)}
+.bk-panel h2{margin:6px 0 6px;font-size:20px;color:var(--bk-text)}
+.bk-panel p{margin:0 0 6px;color:var(--bk-muted);font-size:14px;line-height:1.45}
+.bk-tag{display:inline-block;padding:3px 9px;border-radius:99px;background:var(--bk-red);color:#fff;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.bk-tag.is-steel{background:#4c5a55}.bk-tag.is-amber{background:var(--bk-amber);color:#1b1d1a}.bk-tag.is-violet{background:var(--bk-violet)}
+.bk-catastrophe{background:linear-gradient(160deg,#3a1d18,#1e2421 70%);border-color:#5a2c22}
+.bk-catastrophe .bk-outside{color:#f2c9b9;font-style:italic}
+.bk-bunker dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
+.bk-bunker dl div{padding:8px;border-radius:9px;background:var(--bk-panel-2)}
+.bk-bunker dt{color:var(--bk-muted);font-size:11px}.bk-bunker dd{margin:2px 0 0;font-weight:800;font-size:14px}
+.bk-bunker ul,.bk-traits,.bk-player ul,.bk-result ul,.bk-feed ul{list-style:none;margin:0;padding:0}
+.bk-bunker li{padding:6px 0 6px 18px;position:relative;border-top:1px dashed var(--bk-line);font-size:14px}
+.bk-bunker li::before{content:"▸";position:absolute;left:2px;color:var(--bk-amber)}
+.bk-bunker li.is-hidden{color:var(--bk-muted);font-style:italic}.bk-bunker li.is-hidden::before{content:"🔒";font-size:11px}
+.bk-mine{border-color:#6b5a2a;background:linear-gradient(170deg,#2c2a1d,#1e2421 60%)}
+.bk-hint{color:var(--bk-amber)!important;font-weight:700}
+.bk-traits li{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--bk-line)}
+.bk-trait-label{color:var(--bk-muted);font-size:12px}.bk-trait-label i{font-style:normal;margin-right:5px}
+.bk-traits b{font-size:14px;font-weight:700}
+.bk-traits li:not(.is-open) b{color:#cfc9b6}
+.bk-traits small{color:var(--bk-muted);font-size:11px}
+.bk-traits li.is-open small{color:var(--bk-olive)}
+.bk-traits button{min-height:30px!important;padding:4px 10px!important;font-size:13px}
+.bk-special{margin-top:12px;padding:12px;border-radius:12px;background:#231f33;border:1px solid #4a3f72}
+.bk-special b{display:block;margin:6px 0 2px;font-size:16px}
+.bk-special form{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.bk-special select{flex:1 1 140px;min-height:38px;border-radius:9px;border:1px solid #4a3f72;background:#1a1726;color:var(--bk-text);padding:0 8px}
+.bk-special.is-used{opacity:.6}.bk-special small{color:var(--bk-muted)}
+.bk-players{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.bk-player{display:flex;flex-direction:column;border-radius:13px;background:var(--bk-panel);border:1px solid var(--bk-line);overflow:hidden;transition:transform .2s,border-color .2s}
+.bk-player .bk-player-head{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--bk-panel-2)}
+.bk-player .bk-player-head>div{flex:1;min-width:0}
+.bk-player .bk-player-head b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bk-player .bk-player-head small{color:var(--bk-muted);font-size:12px}
+.bk-avatar{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:50%;background:#3b4741;color:var(--bk-amber);font-weight:900}
+.bk-chips{display:flex;gap:4px}.bk-chips i{font-style:normal;font-size:12px;padding:2px 6px;border-radius:99px;background:#333d37}
+.bk-player ul{padding:4px 12px 8px}
+.bk-player li{display:grid;grid-template-columns:96px minmax(0,1fr);gap:6px;padding:4px 0;font-size:13px;border-bottom:1px dashed #2f3833}
+.bk-player li span{color:var(--bk-muted);font-size:11.5px}
+.bk-player li.is-hidden b{color:#5d665f;font-weight:600;letter-spacing:.04em}
+.bk-played{margin:0 12px 10px!important;color:#c9b8ff!important;font-size:12.5px!important}
+.bk-player .bk-player-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding:8px 12px;border-top:1px solid var(--bk-line)}
+.bk-votes{color:var(--bk-red);font-weight:800;font-size:13px}
+.bk-player .bk-player-foot button{background:var(--bk-red);color:#fff}
+.bk-player .bk-player-foot button.is-chosen{background:#fff;color:var(--bk-red)}
+.bk-player.is-me{border-color:#6b5a2a}
+.bk-player.is-chosen{border-color:var(--bk-red);box-shadow:0 0 0 2px #d4503a55}
+.bk-player.is-candidate{border-color:var(--bk-amber)}
+.bk-player.is-out{opacity:.55;filter:grayscale(.7)}
+.bk-player.is-out header{background:repeating-linear-gradient(-45deg,#2a1f1c 0 10px,#231c19 10px 20px)}
+.bk-player.is-exiled{animation:bk-exile 1.2s ease-out}
+@keyframes bk-exile{0%{transform:scale(1.03);box-shadow:0 0 0 3px var(--bk-red)}100%{transform:none}}
+.bk-result{background:linear-gradient(160deg,#25311f,#1e2421 70%);border-color:#4e6339}
+.bk-result li{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--bk-line)}
+.bk-result li i{font-style:normal;font-weight:900;width:20px}
+.bk-result li.is-ok i{color:#8fd07a}.bk-result li.is-bad i{color:var(--bk-red)}
+.bk-result li small{display:block;color:var(--bk-muted);font-size:13px}
+.bk-feed{display:flex;flex-direction:column;gap:8px}
+.bk-tabs{display:flex;gap:6px}
+.bk-tabs button{padding:6px 12px;border-radius:99px;border:1px solid var(--bk-line);background:transparent;color:var(--bk-muted);font-weight:700}
+.bk-tabs button[aria-selected="true"]{background:var(--bk-panel-2);color:var(--bk-text);border-color:var(--bk-amber)}
+.bk-feed ul{max-height:260px;overflow:auto;display:grid;gap:4px;padding-right:4px}
+.bk-feed li{padding:6px 10px;border-radius:8px;background:var(--bk-panel-2);font-size:13.5px;line-height:1.4;border-left:3px solid transparent}
+.bk-feed li.is-reveal{border-left-color:var(--bk-olive)}.bk-feed li.is-out{border-left-color:var(--bk-red);color:#ffc9bd}
+.bk-feed li.is-tie{border-left-color:var(--bk-amber)}.bk-feed li.is-special{border-left-color:var(--bk-violet);color:#d9ccff}
+.bk-feed li.is-alarm,.bk-feed li.is-end{border-left-color:var(--bk-amber);font-weight:700}
+.bk-feed li.bk-empty{background:transparent;color:var(--bk-muted)}
+.bk-feed form{display:flex;gap:8px}
+.bk-feed input{flex:1;min-width:0;min-height:38px;padding:0 12px;border-radius:9px;border:1px solid var(--bk-line);background:#161a18;color:var(--bk-text)}
+@media(max-width:900px){
+  .bk-layout{display:flex;flex-direction:column}
+  .bk-side,.bk-main{display:contents}
+  .bk-result{order:0}.bk-mine{order:1}.bk-players{order:2}.bk-catastrophe{order:3}.bk-bunker{order:4}.bk-feed{order:5}
+  .bk-hud{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:560px){
+  .bk-wrap{width:calc(100% - 24px)}
+  .bk-banner{flex-direction:column;align-items:stretch}
+  .bk-banner-actions{justify-content:stretch}.bk-banner-actions button{flex:1}
+  .bk-hud b{font-size:16px}
+  .bk-traits li{grid-template-columns:92px minmax(0,1fr) auto}
+  .bk-players{grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce){.bk-player.is-exiled{animation:none}}
+/* The page is wider than other party games: many cards side by side. */
+.game-page.bk-page{max-width:none;margin:0;padding:24px 0 93px}
+.bk-page .game-bar{width:min(1320px,calc(100% - 32px));margin:0 auto;color:var(--bk-text)}
+.bk-page .game-bar .outline-button,.bk-page .game-bar a{color:var(--bk-text);border-color:var(--bk-line);background:transparent}
+.bk-page .game-bar .outline-button:hover{border-color:var(--bk-amber)}
+.bk-hud b{display:block;overflow-wrap:anywhere;line-height:1.15}
+.bk-hud>div:nth-child(2) b{font-size:17px}
+.bk-banner-actions button{white-space:nowrap}
+@media(max-width:900px){.bk-players,.bk-feed,.bk-panel{width:100%;box-sizing:border-box}}

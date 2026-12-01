@@ -3,9 +3,9 @@ import time
 from types import SimpleNamespace
 
 try:
-    from . import codenames, colonist, monopoly, party, quiz, spy_game, tabletop, writing_game
+    from . import bunker_game, codenames, colonist, monopoly, party, quiz, spy_game, tabletop, writing_game
 except ImportError:
-    import codenames, colonist, monopoly, party, quiz, spy_game, tabletop, writing_game
+    import bunker_game, codenames, colonist, monopoly, party, quiz, spy_game, tabletop, writing_game
 
 
 def check(condition, message):
@@ -95,6 +95,39 @@ def reaction_round(room, game, round_index):
         party.action(room, token, 'tap')
     check(game['taps']['host']['points'] < 0, 'Фальстарт не оштрафован.')
     check((game['taps']['bot1']['points'] < 0) == game['trap'], 'Сигнал и ловушка дают неверные очки.')
+
+
+def bunker_check():
+    room = test_room(7)
+    party.start(room, 'bunker', 5)
+    game = room['party']
+    other = party.view(room, 'bot1')['players'][0]
+    check(other['card'] == {}, 'Чужие характеристики видны до раскрытия.')
+    for _ in range(400):
+        if game['phase'] == 'finished':
+            check(len(game['alive']) == game['places'], 'В бункере осталось неверное число игроков.')
+            check(all(len(p['card']) == 8 for p in party.view(room, 'bot1')['players']), 'В финале открыты не все карты.')
+            return 'Семь игроков · раскрытие, голосования и итог бункера'
+        alive = list(game['alive'])
+        if game['phase'] == 'reveal':
+            for token in alive:
+                while game['phase'] == 'reveal' and game['reveal_done'].get(token, 0) < bunker_game.required(game):
+                    hidden = [k for k in bunker_game.TRAIT_KEYS if k not in game['revealed'][token]]
+                    party.action(room, token, 'reveal', 'profession' if 'profession' in hidden else hidden[0])
+        elif game['phase'] == 'discuss':
+            for token in alive:
+                if game['phase'] == 'discuss':
+                    party.action(room, token, 'early')
+        elif game['phase'] in ('vote', 'revote'):
+            pool = game['candidates'] or alive
+            for index, token in enumerate(alive):
+                if game['phase'] not in ('vote', 'revote'):
+                    break
+                target = next(t for t in pool[index % len(pool):] + pool if t != token and t not in game['immune'])
+                party.action(room, token, 'vote', game['ids'][target])
+        else:
+            bunker_game.next_from_host(room)
+    raise ValueError('Игра в бункер не закончилась.')
 
 
 def party_check(mode):
@@ -226,6 +259,8 @@ def simulate(mode, detective_check):
         return writing_check()
     if mode in quiz.BANK or mode == 'carquiz':
         return quiz_check(mode)
+    if mode == 'bunker':
+        return bunker_check()
     if mode in party.TITLES or mode in ('spy', 'reaction'):
         return party_check(mode)
     raise ValueError('Для режима ещё нет сценария проверки.')
