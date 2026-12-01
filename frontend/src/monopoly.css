@@ -650,3 +650,7 @@ body:has(.mp-live){overflow:hidden}
 .mp-players>li.has-cam .mp-player-cam{z-index:auto}
 .mp-players>li.has-cam .camera-tile-actions{z-index:2;top:6px;bottom:auto;right:6px}
 .mp-players>li:has(>.mp-player-menu){z-index:20}
+.mp-tile-pic{display:block;flex:none;width:clamp(18px,5.4cqw,42px);aspect-ratio:1;background:url(/images/monopoly-tiles.webp) calc(var(--x) * 100% / 7) calc(var(--y) * 100% / 4)/800% 500% no-repeat}
+.mp-corner .mp-tile-pic{width:clamp(24px,7.6cqw,64px)}
+.mp-tile.is-mortgaged .mp-tile-pic{filter:grayscale(1);opacity:.6}
+@media(max-width:820px){.mp-tile-pic{width:clamp(11px,4.4cqw,22px)}}

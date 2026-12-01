@@ -63,6 +63,10 @@ function rentFor(game, index) {
   return tile.rent * (ownsGroup(game, asset.owner, tile.group) ? 2 : 1)
 }
 const rentText = value => typeof value === 'number' ? money(value) : `сумма кубиков ${value.slice(2)}`
+// Picture for every board cell: its number in the 8×5 sheet /images/monopoly-tiles.webp (the prison keeps its bars).
+const TILE_PICTURES = {0: 39, 1: 0, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 11: 10, 12: 11, 13: 12, 14: 13, 15: 14,
+  16: 15, 17: 16, 18: 17, 19: 18, 20: 29, 21: 28, 22: 27, 23: 26, 24: 25, 25: 24, 26: 23, 27: 20, 28: 21, 29: 22, 30: 19,
+  31: 36, 32: 35, 33: 32, 34: 34, 35: 33, 36: 2, 37: 31, 38: 30, 39: 37}
 const MODES = {
   classic: {label: 'Классика', note: '15,000k на старте. Играем, пока не останется один игрок.',
     icon: 'M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm1.5 4.5h.01m7 0h.01M12 12h.01m-3.5 3.5h.01m7 0h.01'},
@@ -536,7 +540,9 @@ function Board({game, selected, onSelect, trade, controls, children, moving = fa
         aria-pressed={picked} disabled={Boolean(trade && !canTrade)}
         style={{gridRow:row, gridColumn:column, '--group':game.groups[tile.group]?.[1], '--owner':COLORS[asset?.owner]}}>
         <span className="mp-tile-face">
-        {PROPERTY_MARKS[tile.art ?? index]
+        {TILE_PICTURES[index] != null
+          ? <span className="mp-tile-pic" aria-hidden="true" style={{'--x': TILE_PICTURES[index] % 8, '--y': Math.floor(TILE_PICTURES[index] / 8)}}/>
+          : PROPERTY_MARKS[tile.art ?? index]
           ? <svg className="mp-tile-mark" viewBox="0 0 24 24" aria-hidden="true">
             <path d={PROPERTY_MARKS[tile.art ?? index]}/>
           </svg>
