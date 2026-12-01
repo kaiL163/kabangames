@@ -69,7 +69,7 @@ class MonopolyRulesTests(unittest.TestCase):
         self.game['assets'] = {'3': {'owner': 0, 'level': 0}, '6': {'owner': 0, 'level': 0}}
         self.game['players'][0]['cash'] = 20
         city.charge(self.game, 3000, 1, 103)
-        self.act(0, 'sell', tile='3')
+        self.act(0, 'mortgage', tile='3')
         self.assertEqual(self.game['players'][0]['cash'], 320)
         self.act(0, 'bankrupt')
         self.assertEqual(self.game['winners'], [1])
@@ -145,7 +145,7 @@ class MonopolyRulesTests(unittest.TestCase):
             self.act(0, 'roll')
         self.assertEqual(self.game['phase'], 'debt')
         self.assertEqual(player['position'], 10)
-        self.act(0, 'sell', tile='9')
+        self.act(0, 'mortgage', tile='9')
         self.act(0, 'pay')
         self.assertEqual((player['position'], player['cash'], self.game['phase']), (13, 100, 'buy'))
 
@@ -269,6 +269,53 @@ class MonopolyRulesTests(unittest.TestCase):
         self.game['active'] = 1
         city.phase(self.game, 'roll', 105)
         self.assertNotIn('16', city.allowed(self.game, 1)['upgrade'])
+
+    def test_one_branch_per_group_each_turn_and_branch_sale(self):
+        group = [t for t, spec in city.PROPERTIES.items() if spec['group'] == city.BOARD[16]['group']]
+        self.game['assets'] = {t: {'owner': 0, 'level': 0} for t in group}
+        city.phase(self.game, 'roll', 105)
+        self.act(0, 'upgrade', tile='16')
+        self.assertEqual(city.allowed(self.game, 0)['upgrade'], [])
+        self.game['turn'] += 1
+        self.act(0, 'upgrade', tile='18')
+        self.assertEqual(self.game['assets']['18']['level'], 1)
+        cash = self.game['players'][0]['cash']
+        self.act(0, 'sell', tile='18')
+        self.assertEqual((self.game['assets']['18']['level'], self.game['players'][0]['cash']), (0, cash + 500))
+        self.assertNotIn('16', city.allowed(self.game, 0)['mortgage'])
+
+    def test_mortgage_pays_half_blocks_rent_and_expires(self):
+        self.game['assets'] = {'3': {'owner': 1, 'level': 0}}
+        self.game['active'] = 1
+        city.phase(self.game, 'roll', 105)
+        city.move(self.game, 1, {'action': 'mortgage', 'tile': '3'}, 105)
+        self.assertEqual((self.game['players'][1]['cash'], self.game['assets']['3']['mortgage']), (15300, 14))
+        self.game['active'] = 0
+        self.game['players'][0]['position'] = 1
+        with patch.object(city.random, 'randint', side_effect=[1, 1]):
+            self.act(0, 'roll')
+        self.assertEqual(self.game['players'][1]['cash'], 15300)
+        self.assertIn('в залоге', self.game['log'][-1] + self.game['log'][-2])
+        self.game['active'] = 1
+        city.phase(self.game, 'roll', 105)
+        city.move(self.game, 1, {'action': 'redeem', 'tile': '3'}, 105)
+        self.assertNotIn('mortgage', self.game['assets']['3'])
+        self.assertEqual(self.game['players'][1]['cash'], 15300 - 360)
+        self.game['assets']['3']['mortgage'] = 1
+        self.game['active'], self.game['doubles'] = 0, 0
+        city.next_turn(self.game, 106)
+        self.assertNotIn('3', self.game['assets'])
+
+    def test_deal_results_are_announced(self):
+        self.game['assets'] = {'3': {'owner': 0, 'level': 0}}
+        self.act(0, 'offer', give_tiles=['3'], take_cash=500, target=1)
+        city.move(self.game, 1, {'action': 'decline'}, 105)
+        self.assertIn('отклоняет обмен', self.game['feed'][-1]['text'])
+        self.act(0, 'offer', give_tiles=['3'], take_cash=500, target=1)
+        city.move(self.game, 1, {'action': 'accept'}, 105)
+        self.assertIn('Обмен состоялся', self.game['feed'][-1]['text'])
+        self.assertIn('500k', self.game['feed'][-1]['text'])
+        self.assertEqual(self.game['feed'][-1]['tone'], 'deal')
 
     def test_bot_party_reaches_end(self):
         self.assertTrue(monopoly_check())

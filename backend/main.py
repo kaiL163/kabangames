@@ -409,7 +409,7 @@ async def state(body: Credentials, request: Request):
         state = room['state']
         if state is not None and not is_host:
             state = {k: v for k, v in state.items() if k not in ('host_prompt', 'host_answer')}
-        result = {'tabletop':tabletop.view(room,body.token), 'codenames': codenames.view(room, body.token), 'selected_game': room.get('selected_game'), 'is_host': is_host, 'my_camera': (room.setdefault('host_camera_id', secrets.token_hex(12)) if is_host else room['players'][body.token].setdefault('camera_id', secrets.token_hex(12))), 'host_camera': room.setdefault('host_camera_id', secrets.token_hex(12)), 'host_name': room['host_name'], 'host_avatar': room.get('host_avatar'), 'video': {'code': body.code.upper(), 'room': room['video_room'], 'password': room['video_password'], 'name': room['host_name'] if is_host else room['players'][body.token]['name']}, 'players': [{'id': p.setdefault('public_id', secrets.token_urlsafe(12)), 'camera_id': p.setdefault('camera_id', secrets.token_hex(12)), 'name': p['name'], 'avatar': p.get('avatar'), 'ready': room['ready'].get(token, False), 'connected': time.monotonic() - p['seen'] < 20} for token, p in room['players'].items()], 'connected_count': sum(time.monotonic() - p['seen'] < 20 for p in room['players'].values()), 'ready_count': sum(room['ready'].get(t, False) and time.monotonic() - p['seen'] < 20 for t, p in room['players'].items()), 'me_ready': True if is_host else room['ready'].get(body.token, False), 'reactions': room['reactions'][-20:], 'scores': merged_scores(room), 'state': state, 'detective': detective_view(room['detective']), 'quiz': quiz_game.view(room, body.token), 'writing': writing_game.view(room, body.token), 'party': party.view(room, body.token), 'active_game': room['selected_game'] if room.get('selected_game') in ('boss','domination') else 'codenames' if room.get('selected_game') == 'codenames' else 'detective' if room['detective'] is not None else (room['quiz']['id'] if room.get('quiz') else ('finish' if room.get('writing') else (room['party']['id'] if room.get('party') else (state['game_id'] if state else None))))}
+        result = {'tabletop':tabletop.view(room,body.token), 'codenames': codenames.view(room, body.token), 'selected_game': room.get('selected_game'), 'is_host': is_host, 'my_camera': (room.setdefault('host_camera_id', secrets.token_hex(12)) if is_host else room['players'][body.token].setdefault('camera_id', secrets.token_hex(12))), 'host_camera_on': bool(room.get('host_camera_on')), 'host_camera': room.setdefault('host_camera_id', secrets.token_hex(12)), 'host_name': room['host_name'], 'host_avatar': room.get('host_avatar'), 'video': {'code': body.code.upper(), 'room': room['video_room'], 'password': room['video_password'], 'name': room['host_name'] if is_host else room['players'][body.token]['name']}, 'players': [{'id': p.setdefault('public_id', secrets.token_urlsafe(12)), 'camera_id': p.setdefault('camera_id', secrets.token_hex(12)), 'camera_on': bool(p.get('camera_on')), 'name': p['name'], 'avatar': p.get('avatar'), 'ready': room['ready'].get(token, False), 'connected': time.monotonic() - p['seen'] < 20} for token, p in room['players'].items()], 'connected_count': sum(time.monotonic() - p['seen'] < 20 for p in room['players'].values()), 'ready_count': sum(room['ready'].get(t, False) and time.monotonic() - p['seen'] < 20 for t, p in room['players'].items()), 'me_ready': True if is_host else room['ready'].get(body.token, False), 'reactions': room['reactions'][-20:], 'scores': merged_scores(room), 'state': state, 'detective': detective_view(room['detective']), 'quiz': quiz_game.view(room, body.token), 'writing': writing_game.view(room, body.token), 'party': party.view(room, body.token), 'active_game': room['selected_game'] if room.get('selected_game') in ('boss','domination') else 'codenames' if room.get('selected_game') == 'codenames' else 'detective' if room['detective'] is not None else (room['quiz']['id'] if room.get('quiz') else ('finish' if room.get('writing') else (room['party']['id'] if room.get('party') else (state['game_id'] if state else None))))}
         test = sandbox.active_room.get()
         unsaved = None
         if (island := room.get('colonist')):
@@ -505,7 +505,7 @@ class MonopolyAction(Credentials):
     match_id: str = Field(max_length=40)
     rev: int = Field(ge=0)
     action: Literal['add_bot', 'remove_bot', 'start', 'roll', 'bail', 'release', 'buy', 'auction', 'bid', 'pass', 'end',
-                    'upgrade', 'sell', 'pay', 'bankrupt', 'surrender', 'offer', 'accept', 'decline', 'cancel', 'chat']
+                    'upgrade', 'sell', 'mortgage', 'redeem', 'pay', 'bankrupt', 'surrender', 'offer', 'accept', 'decline', 'cancel', 'chat']
     tile: str | None = Field(default=None, max_length=2)
     take_tile: str | None = Field(default=None, max_length=2)
     give_tiles: list[Annotated[str, Field(pattern=r'^\d{1,2}$')]] | None = Field(default=None, max_length=28)
@@ -730,6 +730,22 @@ async def set_ready(body: Credentials):
         is_host = authenticate(room, body.token)
         if not is_host: room['ready'][body.token] = not room['ready'].get(body.token, False)
         return {'ready': room['ready'].get(body.token, True)}
+
+class CameraState(Credentials):
+    on: bool
+
+
+@app.post('/api/camera')
+async def set_camera(body: CameraState):
+    """Remember who broadcasts a camera, so game screens can show it next to the player."""
+    async with lock:
+        room = get_room(body.code)
+        if authenticate(room, body.token):
+            room['host_camera_on'] = body.on
+        else:
+            room['players'][body.token]['camera_on'] = body.on
+        return {'on': body.on}
+
 
 class Reaction(Credentials):
     emoji: str = Field(pattern='^(😂|🔥|👀|👏|❤️|😮)$')

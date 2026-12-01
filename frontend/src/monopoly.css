@@ -581,3 +581,35 @@ body:has(.mp-live){overflow:hidden}
 .mp-top-star{color:#e6a817;font-size:1.25em}
 .mp-upgrades.is-top{color:#e6a817}
 @media(max-width:640px){.mp-rule-rent b{font-size:10px}}
+/* v5: bigger board, tidy player menu, bonus toast, pledges, coloured feed, live cameras */
+.mp-live .mp-match{grid-template-columns:minmax(120px,15vw) minmax(0,1fr);gap:clamp(6px,1vw,14px)}
+.mp-player-menu{display:grid;gap:6px;min-width:150px;padding:10px;border-radius:12px}
+.mp-player-menu strong{padding:0 2px 2px;font-size:12px;color:#cfe2d8;text-align:left}
+.mp-live .mp-player-menu button,.mp-player-menu button{display:flex;align-items:center;justify-content:center;width:100%;min-height:36px;margin:0;padding:6px 14px;border:1px solid #4b7363;border-radius:9px;background:#2c5446;color:#fff;font:inherit;font-size:13px;font-weight:800;line-height:1.1;text-align:center;cursor:pointer}
+.mp-live .mp-player-menu button:not(:disabled):hover{background:#386a58;filter:none}
+.mp-live .mp-player-menu button:disabled{opacity:.5;cursor:default}
+.mp-players>li{position:relative}
+.mp-bonus-float{position:absolute;z-index:5;left:50%;top:38%;transform:translateX(-50%);padding:4px 10px;border-radius:99px;background:#2e8b57;color:#fff;font-weight:900;font-size:clamp(12px,1.2vw,16px);white-space:nowrap;box-shadow:0 6px 16px #0004;animation:mp-float 3.6s ease-out both;pointer-events:none}
+.mp-players>li.has-bonus .mp-player-card{box-shadow:0 0 0 3px #f2c94c,0 10px 26px #f2c94c55}
+.mp-table{position:relative}
+.mp-bonus-toast{position:absolute;z-index:6;left:50%;top:22%;transform:translateX(-50%);display:flex;align-items:baseline;gap:8px;padding:10px 18px;border-radius:14px;background:#fffbea;color:#1e3a32;font-weight:900;font-size:clamp(15px,1.6vw,22px);box-shadow:0 14px 34px #0005;border:2px solid #f2c94c;animation:mp-toast 3.6s ease-out both;pointer-events:none;white-space:nowrap}
+.mp-bonus-toast small{font-size:.65em;font-weight:700;color:#5d6f66}
+@keyframes mp-float{0%{opacity:0;transform:translate(-50%,10px) scale(.8)}12%{opacity:1;transform:translate(-50%,0) scale(1.05)}80%{opacity:1;transform:translate(-50%,-26px)}100%{opacity:0;transform:translate(-50%,-40px)}}
+@keyframes mp-toast{0%{opacity:0;transform:translate(-50%,-10px) scale(.9)}10%{opacity:1;transform:translate(-50%,0) scale(1)}85%{opacity:1}100%{opacity:0}}
+.mp-tile.is-mortgaged .mp-tile-face{opacity:.45;filter:grayscale(1)}
+.mp-pledge{position:absolute;z-index:2;left:2px;top:2px;padding:0 4px;border-radius:5px;background:#3b3b3bcc;color:#fff;font-size:clamp(8px,1.4cqw,11px);font-weight:800;line-height:1.5}
+.mp-pledge-note{margin:6px 0 0;padding:8px 10px;border-radius:9px;background:#f3ede0;color:#5a4a2b;font-size:12px;line-height:1.4}
+.mp-feed-name{color:var(--player);font-weight:800;filter:brightness(1.35)}
+.mp-feed li.mp-feed-event.is-gain{color:#9fe3b6}.mp-feed li.mp-feed-event.is-gain::before{background:#4cc27c}
+.mp-feed li.mp-feed-event.is-loss{color:#ffb4a3}.mp-feed li.mp-feed-event.is-loss::before{background:#ef6f55}
+.mp-feed li.mp-feed-event.is-buy{color:#f6d77e}.mp-feed li.mp-feed-event.is-buy::before{background:#e8b730}
+.mp-feed li.mp-feed-event.is-deal{color:#a9dcff}.mp-feed li.mp-feed-event.is-deal::before{background:#4fa8e0}
+.mp-feed li.mp-feed-event.is-jail{color:#d6c2ff}.mp-feed li.mp-feed-event.is-jail::before{background:#9b7be0}
+.mp-player-cam{position:relative;z-index:1;width:100%;aspect-ratio:4/3;margin-bottom:-6px;border-radius:12px 12px 0 0;overflow:hidden;background:#1e3a32;border:3px solid var(--player);border-bottom:0}
+.mp-player-cam .player-camera,.mp-player-cam .player-camera-placeholder{width:100%;height:100%;border-radius:0}
+.mp-player-cam .camera-tile-actions{opacity:0;transition:opacity .15s}.mp-player-cam:hover .camera-tile-actions{opacity:1}
+@media(prefers-reduced-motion:reduce){.mp-bonus-float,.mp-bonus-toast{animation:none}}
+.mp-players>li:has(.mp-player-cam){display:flex!important;flex-direction:column;align-items:stretch}
+.mp-players>li:has(.mp-player-cam) .mp-player-card{border-top-left-radius:0;border-top-right-radius:0}
+.mp-player-cam{flex:none;margin-bottom:0}
+.mp-bonus-toast{top:auto;bottom:52%}

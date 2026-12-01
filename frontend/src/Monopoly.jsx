@@ -2,7 +2,7 @@ import React, {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {Link, useNavigate, useSearchParams} from 'react-router-dom'
 import {AccountLink, Avatar, useAccount} from './Account.jsx'
 import {CaseDialog} from './DetectiveUI.jsx'
-import CameraStrip from './CameraStrip.jsx'
+import CameraStrip, {CameraTile} from './CameraStrip.jsx'
 import './monopoly.css'
 import './colonist.css'
 
@@ -473,9 +473,17 @@ function Board({game, selected, onSelect, trade, controls, children, moving = fa
   const board = useRef(null)
   const previousPositions = useRef(game.players.map(player => player.position))
   const previousRoll = useRef(rollKey(game))
+  const tokenSpots = useRef({})
   useLayoutEffect(() => {
     const cells = board.current.querySelectorAll('.mp-tile')
     const positions = game.players.map(player => player.position)
+    // Where every token is drawn now, relative to the board: a walk starts from the old spot, not from a tile centre.
+    const origin = board.current.getBoundingClientRect()
+    const spots = {}
+    for (const token of board.current.querySelectorAll('.mp-token[data-seat]')) {
+      const box = token.getBoundingClientRect()
+      spots[token.dataset.seat] = [box.x - origin.x, box.y - origin.y]
+    }
     const rolled = rollKey(game) !== previousRoll.current
     previousRoll.current = rollKey(game)
     // The walk shows where a token came from, so it always plays; with reduced motion it just skips the hops.
@@ -497,8 +505,9 @@ function Board({game, selected, onSelect, trade, controls, children, moving = fa
         const path = steps <= 12 ? Array.from({length: steps + 1}, (_, i) => (start + i) % cells.length) : [start, end]
         const hop = calm ? 0 : Math.max(10, target.height * .45)
         const frames = []
+        const was = tokenSpots.current[seat], now = spots[seat]
         path.forEach((index, i) => {
-          const [x, y] = offset(index)
+          const [x, y] = i === 0 && was && now ? [was[0] - now[0], was[1] - now[1]] : offset(index)
           frames.push({transform: `translate(${x}px,${y}px)`, offset: i / (path.length - 1)})
           if (i < path.length - 1) {
             const [nx, ny] = offset(path[i + 1])
@@ -511,6 +520,7 @@ function Board({game, selected, onSelect, trade, controls, children, moving = fa
       }
     }
     previousPositions.current = positions
+    tokenSpots.current = spots
   }, [game.players, trade])
   return <section ref={board} className="mp-board" aria-label="Карта города">
     {game.board.map((tile, index) => {
@@ -520,7 +530,7 @@ function Board({game, selected, onSelect, trade, controls, children, moving = fa
       const picked = trade ? trade.tiles.includes(String(index)) : selected === index
       const canTrade = asset && [game.me, trade?.partner].includes(asset.owner)
       const rent = rentFor(game, index)
-      return <button key={index} type="button" className={`mp-tile mp-${tile.kind} mp-edge-${side}${index % 10 === 0 ? ' mp-corner' : ''}${asset ? ' is-owned' : ''}`}
+      return <button key={index} type="button" className={`mp-tile mp-${tile.kind} mp-edge-${side}${index % 10 === 0 ? ' mp-corner' : ''}${asset ? ' is-owned' : ''}${asset?.mortgage ? ' is-mortgaged' : ''}`}
         onClick={event => onSelect(index, event.currentTarget)}
         aria-label={`${tile.name}${asset ? `, владелец ${game.players[asset.owner].name}, аренда ${rentText(rent)}` : tile.price ? `, ${money(tile.price)}` : ''}`}
         aria-pressed={picked} disabled={Boolean(trade && !canTrade)}
@@ -536,6 +546,7 @@ function Board({game, selected, onSelect, trade, controls, children, moving = fa
         {tile.price && (asset
           ? <small className="mp-price is-owned" title={`Аренда · ${game.players[asset.owner].name}`}>{typeof rent === 'number' ? short(rent) : rent}</small>
           : <small className="mp-price">{short(tile.price)}</small>)}
+        {asset?.mortgage > 0 && <span className="mp-pledge" title={`В залоге: выкупить за ${asset.mortgage} ходов`}>🔒{asset.mortgage}</span>}
         {asset?.level > 0 && <span className={`mp-upgrades${asset.level >= 5 ? ' is-top' : ''}`} aria-label={`Филиалов: ${asset.level}`}>{asset.level >= 5 ? '★' : '★'.repeat(asset.level)}</span>}
         <span className="mp-tokens">{game.players.map((player, seat) =>
           player.position === index && !player.eliminated
@@ -727,7 +738,7 @@ function Actions({game, busy, action, leave}) {
   if (phase === 'debt') return <section className="mp-panel mp-action mp-decision is-danger">
     <h2>Нужно заплатить {money(game.debt.amount)} {clock}</h2>
     {legal.pay ? <p className="mp-action-hint">Денег хватает — оплати долг, чтобы продолжить.</p>
-      : <p className="mp-action-hint">Не хватает {money(game.debt.amount - me.cash)}. Нажми на свою улицу на поле и продай её банку.</p>}
+      : <p className="mp-action-hint">Не хватает {money(game.debt.amount - me.cash)}. Нажми на свою улицу: продай филиалы или заложи поле.</p>}
     {confirmBankrupt ? <>
       <p className="mp-action-hint"><strong>Точно сдаёшься?</strong> Деньги и объекты перейдут кредитору, ты выбудешь из партии.</p>
       <div className="mp-choice">
@@ -810,7 +821,10 @@ function TileCard({game, selected, anchor, close, action, busy}) {
     : special === 'utility' ? UTILITY_FACTOR.map((value, i) => [`${i + 1} ${i ? 'службы' : 'служба'}`, `кубики ×${value}`])
     : [['Базовая рента', tile.rents[0]], ['Вся группа', tile.rents[0] * 2], ['★', tile.rents[1]], ['★★', tile.rents[2]],
       ['★★★', tile.rents[3]], ['★★★★', tile.rents[4]], [<span className="mp-top-star">★</span>, tile.rents[5]]].map(([label, value]) => [label, money(value)])
-  const sale = tile.price ? Math.floor((tile.price + (asset?.level ?? 0) * tile.upgrade) / 2) : 0
+  const pledge = tile.price ? Math.floor(tile.price / 2) : 0
+  const buyback = tile.price ? Math.floor(tile.price * 6 / 10) : 0
+  const branchSale = Math.floor((tile.upgrade ?? 0) / 2)
+  const canAct = ['upgrade', 'sell', 'mortgage', 'redeem'].some(kind => legal[kind]?.includes(id))
   const mine = asset && asset.owner === game.me
   return <aside ref={card} className={`mp-tile-card${place ? ' is-floating' : ''}`} role="dialog" aria-label={tile.name}
     style={{'--group': group?.[1] ?? '#58685d', ...(place ?? {})}}>
@@ -828,19 +842,36 @@ function TileCard({game, selected, anchor, close, action, busy}) {
       <dl className="mp-rent-table">
         <div><dt>Стоимость</dt><dd>{money(tile.price)}</dd></div>
         {!special && <div><dt>Покупка филиала</dt><dd>{money(tile.upgrade)}</dd></div>}
-        <div><dt>Продажа банку</dt><dd>{money(sale)}</dd></div>
+        <div><dt>Залог поля</dt><dd>{money(pledge)}</dd></div>
+        <div><dt>Выкуп поля</dt><dd>{money(buyback)}</dd></div>
       </dl>
       <p className="mp-tile-owner">{owner
-        ? <><i style={{background: COLORS[asset.owner]}}/>{mine ? 'Твой объект' : `Владелец: ${owner.name}`} · филиалов {asset.level} из 5 · группа {ownedInGroup}/{inGroup.length}</>
+        ? <><i style={{background: COLORS[asset.owner]}}/>{mine ? 'Твой объект' : `Владелец: ${owner.name}`}{!special && ` · филиалов ${asset.level} из 5`} · группа {ownedInGroup}/{inGroup.length}</>
         : 'Свободный объект'}</p>
-      {(legal.upgrade?.includes(id) || legal.sell?.includes(id)) ? <div className="mp-choice">
+      {asset?.mortgage > 0 && <p className="mp-pledge-note">🔒 В залоге: аренда не платится. Выкупить за {money(buyback)} — осталось {asset.mortgage} {asset.mortgage === 1 ? 'ход' : asset.mortgage < 5 ? 'хода' : 'ходов'}, иначе поле уйдёт банку.</p>}
+      {canAct ? <div className="mp-choice">
         {legal.upgrade?.includes(id) && <button className="mp-primary" disabled={busy} onClick={() => action('upgrade', {tile: id})}>Филиал за {money(tile.upgrade)}</button>}
-        {legal.sell?.includes(id) && <button disabled={busy} onClick={() => action('sell', {tile: id})}>Продать за {money(sale)}</button>}
-      </div> : mine && <p className="mp-action-hint">{special ? 'Этот объект не улучшается.' : asset.level >= 5 ? 'Построено по максимуму.'
-        : ownedInGroup < inGroup.length ? 'Собери всю группу, чтобы улучшать объект.'
-        : 'Улучшать и продавать можно в свой ход.'}</p>}
+        {legal.redeem?.includes(id) && <button className="mp-primary" disabled={busy} onClick={() => action('redeem', {tile: id})}>Выкупить за {money(buyback)}</button>}
+        {legal.sell?.includes(id) && <button disabled={busy} onClick={() => action('sell', {tile: id})}>Продать филиал · {money(branchSale)}</button>}
+        {legal.mortgage?.includes(id) && <button disabled={busy} onClick={() => action('mortgage', {tile: id})}>Заложить за {money(pledge)}</button>}
+      </div> : mine && <p className="mp-action-hint">{asset.mortgage ? 'Выкупить можно в свой ход, если хватает денег.'
+        : special ? 'Этот объект не улучшается.' : asset.level >= 5 ? 'Построено по максимуму.'
+        : ownedInGroup < inGroup.length ? 'Собери всю группу, чтобы строить филиалы.'
+        : game.active === game.me ? 'В этой группе уже строили на этом ходу — один филиал за ход.'
+        : 'Строить, закладывать и выкупать можно в свой ход.'}</p>}
     </div> : <div className="mp-tile-card-body"><p>{tile.description ?? KIND_TEXT[tile.kind]}</p></div>}
   </aside>
+}
+
+// Player names inside event lines get their colours, so the feed reads at a glance.
+function Painted({game, text}) {
+  const names = game.players.map((player, seat) => [player.name, COLORS[seat]]).filter(([name]) => name).sort((a, b) => b[0].length - a[0].length)
+  if (!names.length) return text
+  const pattern = new RegExp(`(${names.map(([name]) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'g')
+  return text.split(pattern).map((part, index) => {
+    const found = names.find(([name]) => name === part)
+    return found ? <b key={index} className="mp-feed-name" style={{'--player': found[1]}}>{part}</b> : part
+  })
 }
 
 function Feed({game, busy, action}) {
@@ -869,7 +900,7 @@ function Feed({game, busy, action}) {
       {items.map(item => item.name
         ? <li key={item.id} className="mp-feed-message" style={{'--player': COLORS[seatOf(item.name)] ?? '#8aa3a0'}}>
           <strong>{item.name}</strong><span>{item.text}</span></li>
-        : <li key={item.id} className="mp-feed-event">{item.text}</li>)}
+        : <li key={item.id} className={`mp-feed-event${item.tone ? ` is-${item.tone}` : ''}`}><Painted game={game} text={item.text}/></li>)}
       {!items.length && <li className="mp-feed-event">{onlyChat ? 'Пока никто не писал. Начни первым!' : 'Здесь появятся ходы и сообщения.'}</li>}
     </ul>
         <form className="mp-inline" onSubmit={async event => {
@@ -950,7 +981,7 @@ function RulesSheet({game}) {
           <b>{money(value)}</b><i/><small className={index === RENT_STEPS.length - 1 ? 'mp-top-star' : undefined}>{label}</small>
         </div>)}
       </div>
-      <p>Пример — улица за 1,800k. Собери <b>всю группу одного цвета</b>: аренда ×2 и можно строить до 5 филиалов ★.</p>
+      <p>Пример — улица за 1,800k. Собери <b>всю группу одного цвета</b>: аренда ×2 и можно строить до 5 филиалов ★ — <b>по одному за ход</b> в каждой группе.</p>
     </RuleCard>
 
     <RuleCard icon="🚉" title="Вокзалы">
@@ -985,10 +1016,18 @@ function RulesSheet({game}) {
 
     <RuleCard icon="💸" title="Нет денег">
       <div className="mp-rule-flow is-column">
-        <span className="mp-rule-chip">Продай улицу банку за ½</span>
+        <span className="mp-rule-chip">Продай филиалы или заложи поле за ½</span>
         <i aria-hidden="true">↓</i>
         <span className="mp-rule-chip is-bad">Не хватило — банкротство</span>
       </div>
+    </RuleCard>
+
+    <RuleCard icon="🔒" title="Залог">
+      <div className="mp-rule-split">
+        <div><b>Заложить</b><span>+50%</span><small>цены поля</small></div>
+        <div className="is-bad"><b>Выкупить</b><span>60%</span><small>за {game.mortgage_turns ?? 14} своих ходов</small></div>
+      </div>
+      <p>Заложенное поле не приносит аренду. Не выкупил вовремя — поле уходит банку.</p>
     </RuleCard>
 
     <RuleCard icon="🤝" title="Обмен">
@@ -1065,12 +1104,31 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
     return () => clearTimeout(timer)
   }, [lastRoll])
   const game = data?.monopoly
+  // While the token still walks, the one who rolled stays highlighted.
+  const shownActive = game && moving && game.last_roller != null ? game.last_roller : game?.active
+  const seenBonus = useRef(game?.bonus_notice?.id)
+  const [bonus, setBonus] = useState(null)
+  useEffect(() => {
+    const notice = game?.bonus_notice
+    if (!notice || notice.id === seenBonus.current) return
+    seenBonus.current = notice.id
+    setBonus(notice)
+  }, [game?.bonus_notice?.id])
+  useEffect(() => {
+    if (!bonus || moving) return
+    const timer = setTimeout(() => setBonus(null), 3800)
+    return () => clearTimeout(timer)
+  }, [bonus, moving])
+  const showBonus = bonus && !moving
   const live = game && !['lobby', 'finished'].includes(game.phase) && game.me !== null
   const incomingDeals = live ? (game.deals || []).filter(deal => deal.buyer === game.me).length : 0
   useAttention(!live ? null : game.legal?.bid ? 'Аукцион: твоя ставка' : game.active === game.me ? 'Твой ход'
     : incomingDeals ? 'Предложение обмена' : null)
   if (!game) return <main className="mp-app"><p role="status">Подключаемся к партии…</p></main>
   const online = Object.fromEntries([[data.host_name, true], ...(data.players || []).map(p => [p.name, p.connected !== false])])
+  // Players who switched their camera on are shown live in their card on the left.
+  const cameras = Object.fromEntries([[data.host_name, data.host_camera_on ? data.host_camera : null],
+    ...(data.players || []).map(p => [p.name, p.camera_on && p.connected !== false ? p.camera_id : null])])
   const action = (name, fields) => onAction({action:name, match_id:game.id, rev:game.rev, ...fields})
   const playing = game.me !== null && !game.players?.[game.me]?.eliminated && game.phase !== 'finished'
   return <main className={`mp-app${game.phase !== 'lobby' ? ' mp-live theme-keep' : ''}`}>
@@ -1087,7 +1145,9 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
         <div className="mp-match">
           <section ref={playersPanel} className="mp-player-panel" aria-label="Игроки">
             <h2>Игроки</h2><ul className="mp-players">
-              {game.players.map((player, seat) => <li key={seat} style={{'--player':COLORS[seat]}} className={game.active === seat ? 'is-active' : undefined}>
+              {game.players.map((player, seat) => <li key={seat} style={{'--player':COLORS[seat]}} className={[shownActive === seat && 'is-active', showBonus && bonus.seat === seat && 'has-bonus'].filter(Boolean).join(' ') || undefined}>
+                {showBonus && bonus.seat === seat && <span className="mp-bonus-float" aria-hidden="true">+{money(bonus.amount)}</span>}
+                {!player.bot && seat !== game.me && cameras[player.name] && !player.eliminated && <div className="mp-player-cam"><CameraTile stream={cameras[player.name]} name={player.name}/></div>}
                 <button className="mp-player-card" type="button" aria-expanded={playerMenu === seat}
                   disabled={player.eliminated || game.phase === 'finished' || game.me === null || game.players[game.me].eliminated}
                   onClick={() => setPlayerMenu(current => current === seat ? null : seat)}>
@@ -1110,7 +1170,9 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
             </ul>
             <div className="mp-camera"><CameraStrip/></div>
           </section>
-          <div className="mp-table"><Board key={game.id} game={game} selected={selected} onSelect={selectTile} moving={moving} controls={<>
+          <div className="mp-table">{showBonus && <div className="mp-bonus-toast" role="status">
+            <span aria-hidden="true">💰</span><b style={{color: COLORS[bonus.seat]}}>{game.players[bonus.seat]?.name}</b> +{money(bonus.amount)}<small>{bonus.text}</small></div>}
+            <Board key={game.id} game={moving ? {...game, active: shownActive} : game} selected={selected} onSelect={selectTile} moving={moving} controls={<>
             {moving && game.phase !== 'finished' ? <section className="mp-panel mp-action" role="status">
               <h2>Бросок кубиков…</h2>
               <p className="mp-action-hint">Фишка идёт по полю — решение появится, когда она встанет на клетку.</p>

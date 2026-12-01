@@ -39,6 +39,7 @@ POSITION_RENTS = {
     37: ((350, 1750, 5000, 11000, 13000, 15000), 2000), 39: ((500, 2000, 6000, 14000, 17000, 20000), 2000),
 }
 MAX_LEVEL = 5
+MORTGAGE_TURNS = {'classic': 14, 'fast': 7}  # own turns to buy a pledged field back before the bank keeps it
 # Like railroads and utilities in the classic game: no upgrades, rent depends on how many the owner holds.
 SPECIAL = {'transport': 'station', 'service': 'utility'}
 STATION_RENT = (250, 500, 1000, 2000)
@@ -212,16 +213,22 @@ def restore(game):
     settle_turn(game, time.time())
 
 
-def feed(game, text, name=None):
+def feed(game, text, name=None, tone=None):
     items = game.setdefault('feed', game.get('chat', [])[:])
-    items.append(dict(id=secrets.token_hex(6), name=name, text=text))
+    items.append(dict(id=secrets.token_hex(6), name=name, text=text, tone=tone))
     del items[:-80]
 
 
-def log(game, message, *, important=False):
+def log(game, message, *, important=False, tone=None):
+    """tone colours the line in the chat: gain, loss, buy, deal, jail or info."""
     game['log'] = [*game['log'][-79:], message]
     if important:
-        feed(game, message)
+        feed(game, message, tone=tone)
+
+
+def items_text(game, tiles, cash):
+    parts = [f"«{PROPERTIES[tile]['name']}»" for tile in tiles] + ([money(cash)] if cash else [])
+    return ', '.join(parts) or 'ничего'
 
 
 def phase(game, name, now, duration=None):
@@ -260,9 +267,31 @@ def seat_for(game, token):
 
 def net_worth(game, seat):
     return game['players'][seat]['cash'] + sum(
-        PROPERTIES[tile]['price'] + asset['level'] * PROPERTIES[tile]['upgrade']
+        (PROPERTIES[tile]['price'] // 2 if asset.get('mortgage') else PROPERTIES[tile]['price'])
+        + asset['level'] * PROPERTIES[tile]['upgrade']
         for tile, asset in game['assets'].items() if asset['owner'] == seat
     )
+
+
+def redeem_price(tile):
+    return PROPERTIES[tile]['price'] * 6 // 10
+
+
+def group_tiles(group):
+    return [tile for tile, spec in PROPERTIES.items() if spec['group'] == group]
+
+
+def mortgage_clock(game, seat):
+    """At the start of each own turn the pledges count down; an unredeemed field goes back to the bank."""
+    for tile, asset in list(game['assets'].items()):
+        if asset['owner'] != seat or not asset.get('mortgage'):
+            continue
+        asset['mortgage'] -= 1
+        if asset['mortgage'] <= 0:
+            del game['assets'][tile]
+            game['deals'] = [deal for deal in deals(game) if tile not in deal['give_tiles'] + deal['take_tiles']]
+            log(game, f"«{PROPERTIES[tile]['name']}» не выкуплено вовремя и уходит банку — {game['players'][seat]['name']} теряет поле.",
+                important=True, tone='loss')
 
 
 def active_seats(game):
@@ -310,6 +339,7 @@ def next_turn(game, now, *, allow_repeat=False):
     following = current if repeat else next((seat for seat in seats if seat > current), seats[0])
     game.update(active=following, turn=game['turn'] + 1,
                 doubles=game.get('doubles', 0) if repeat else 0)
+    mortgage_clock(game, following)
     phase(game, 'roll', now)
 
 
@@ -392,6 +422,7 @@ def roll(game, now):
     dice = [random.randint(1, 6), random.randint(1, 6)]
     game['dice'] = dice
     game['last_roll'] = game['turn']
+    game['last_roller'] = game['active']
     game.pop('chance_notice', None)
     double = dice[0] == dice[1]
     if player['detained']:
@@ -408,7 +439,7 @@ def roll(game, now):
         double = False
     game['doubles'] = game.get('doubles', 0) + 1 if double else 0
     if game['doubles'] >= 3:
-        log(game, f"{player['name']} отправляется в тюрьму после трёх дублей.", important=True)
+        log(game, f"{player['name']} отправляется в тюрьму после трёх дублей.", important=True, tone='jail')
         send_to_jail(game, player, now)
         return
     advance(game, sum(dice), now)
@@ -426,7 +457,8 @@ def advance(game, steps, now):
     position = player['position'] + steps
     if position >= len(BOARD):
         player['cash'] += START_BONUS
-        log(game, f"{player['name']} проходит «Старт» и получает {money(START_BONUS)}.", important=True)
+        log(game, f"{player['name']} проходит «Старт» и получает {money(START_BONUS)}.", important=True, tone='gain')
+        game['bonus_notice'] = dict(id=secrets.token_hex(6), seat=game['active'], amount=START_BONUS, text='за проход «Старта»')
     player['position'] = position % len(BOARD)
     key = str(player['position'])
     tile = BOARD[player['position']]
@@ -437,16 +469,22 @@ def advance(game, steps, now):
         asset = game['assets'].get(key)
         if asset is None:
             phase(game, 'buy', now)
+        elif asset['owner'] != game['active'] and asset.get('mortgage'):
+            log(game, f"«{tile['name']}» в залоге — аренда не платится.", important=True, tone='info')
         elif asset['owner'] != game['active']:
             rent = rent_for(game, key, sum(game.get('dice') or (0, 0)) or steps)
-            log(game, f"{player['name']} должен {money(rent)} за аренду игроку {game['players'][asset['owner']]['name']}.", important=True)
+            log(game, f"{player['name']} платит {money(rent)} аренды игроку {game['players'][asset['owner']]['name']} за «{tile['name']}».",
+                important=True, tone='loss')
             charge(game, rent, asset['owner'], now)
     elif kind == 'tax':
+        log(game, f"{player['name']} платит сбор {money(TAX)}.", important=True, tone='loss')
         charge(game, TAX, None, now)
     elif kind == 'bonus':
         player['cash'] += BONUS
+        log(game, f"{player['name']} получает премию {money(BONUS)}.", important=True, tone='gain')
+        game['bonus_notice'] = dict(id=secrets.token_hex(6), seat=game['active'], amount=BONUS, text='городская премия')
     elif kind == 'inspection':
-        log(game, f"{player['name']} отправляется в тюрьму.", important=True)
+        log(game, f"{player['name']} отправляется в тюрьму.", important=True, tone='jail')
         send_to_jail(game, player, now)
     elif kind == 'event':
         draw_chance(game, player, now)
@@ -457,7 +495,7 @@ def buy(game, seat, tile, price):
     require(tile not in game['assets'] and game['players'][seat]['cash'] >= price, 'Недостаточно денег для покупки.')
     game['players'][seat]['cash'] -= price
     game['assets'][tile] = dict(owner=seat, level=0)
-    log(game, f"{game['players'][seat]['name']} покупает «{PROPERTIES[tile]['name']}» за {money(price)}.", important=True)
+    log(game, f"{game['players'][seat]['name']} покупает «{PROPERTIES[tile]['name']}» за {money(price)}.", important=True, tone='buy')
 
 
 def open_auction(game, tile, now):
@@ -514,18 +552,30 @@ def allowed(game, seat):
     if seat != game['active']:
         return choices
     tile = str(player['position'])
-    owned = [tile for tile, asset in game['assets'].items() if asset['owner'] == seat]
-    upgrade = [tile for tile in owned if game['assets'][tile]['level'] < MAX_LEVEL and not PROPERTIES[tile].get('special')
-               and player['cash'] >= PROPERTIES[tile]['upgrade'] and owns_group(game, seat, PROPERTIES[tile]['group'])]
+    assets = game['assets']
+    owned = [tile for tile, asset in assets.items() if asset['owner'] == seat]
+    built = game.get('built', {})
+    def buildable(tile):
+        spec = PROPERTIES[tile]
+        group = group_tiles(spec['group'])
+        return (assets[tile]['level'] < MAX_LEVEL and not spec.get('special') and player['cash'] >= spec['upgrade']
+                and owns_group(game, seat, spec['group']) and not any(assets[t].get('mortgage') for t in group)
+                and built.get(spec['group']) != game['turn'])  # one branch per group in a turn
+    upgrade = [tile for tile in owned if buildable(tile)]
+    sell = [tile for tile in owned if assets[tile]['level'] > 0]  # branches go back to the bank one by one
+    mortgage = [tile for tile in owned if not assets[tile].get('mortgage')
+                and not any(assets[t]['level'] for t in group_tiles(PROPERTIES[tile]['group']) if t in assets)]
+    redeem = [tile for tile in owned if assets[tile].get('mortgage') and player['cash'] >= redeem_price(tile)]
+    manage = dict(sell=sell, mortgage=mortgage, redeem=redeem)
     if stage == 'roll':
         return dict(choices, roll=True, bail=bool(player['detained']) and player['cash'] >= BAIL,
-                    release=bool(player['detained'] and player.get('release_card')), sell=owned, upgrade=upgrade)
+                    release=bool(player['detained'] and player.get('release_card')), upgrade=upgrade, **manage)
     if stage == 'buy':
         return dict(choices, buy=player['cash'] >= PROPERTIES[tile]['price'], auction=True)
     if stage == 'debt':
         can_pay = player['cash'] >= game['debt']['amount']
-        return dict(choices, sell=owned, pay=can_pay, bankrupt=not can_pay)
-    return dict(choices, end=True, upgrade=upgrade, sell=owned)
+        return dict(choices, sell=sell, mortgage=mortgage, pay=can_pay, bankrupt=not can_pay)
+    return dict(choices, end=True, upgrade=upgrade, **manage)
 
 
 def deal_terms(deal):
@@ -549,12 +599,28 @@ def valid_deal(game, deal):
 
 
 def sell(game, tile, seat):
-    asset = game['assets'].pop(tile)
-    spec = PROPERTIES[tile]
-    price = (spec['price'] + asset['level'] * spec['upgrade']) // 2
+    """Sell one branch back to the bank for half its price."""
+    asset, spec = game['assets'][tile], PROPERTIES[tile]
+    asset['level'] -= 1
+    price = spec['upgrade'] // 2
     game['players'][seat]['cash'] += price
-    game['deals'] = [deal for deal in deals(game) if tile not in deal['give_tiles'] + deal['take_tiles']]
-    log(game, f"{game['players'][seat]['name']} продаёт банку «{spec['name']}» за {money(price)}.")
+    log(game, f"{game['players'][seat]['name']} продаёт филиал на «{spec['name']}» за {money(price)}.", important=True, tone='loss')
+
+
+def pledge(game, tile, seat):
+    spec = PROPERTIES[tile]
+    turns = MORTGAGE_TURNS.get(game['settings'].get('rules'), MORTGAGE_TURNS['classic'])
+    game['assets'][tile]['mortgage'] = turns
+    game['players'][seat]['cash'] += spec['price'] // 2
+    log(game, f"{game['players'][seat]['name']} закладывает «{spec['name']}» за {money(spec['price'] // 2)}. "
+              f"Выкупить нужно за {turns} ходов.", important=True, tone='loss')
+
+
+def redeem(game, tile, seat):
+    price = redeem_price(tile)
+    game['players'][seat]['cash'] -= price
+    game['assets'][tile].pop('mortgage', None)
+    log(game, f"{game['players'][seat]['name']} выкупает «{PROPERTIES[tile]['name']}» за {money(price)}.", important=True, tone='buy')
 
 
 def surrender(game, seat, now):
@@ -597,7 +663,7 @@ def move(game, seat, body, now, *, auto=False):
         wanted = body.get('deal_id') or legal[action][0]
         require(wanted in legal[action], 'Это предложение уже недоступно.')
         deal = next(item for item in deals(game) if item['id'] == wanted)
-    if action in ('upgrade', 'sell'):
+    if action in ('upgrade', 'sell', 'mortgage', 'redeem'):
         require(tile in legal[action], 'Выбери доступный объект.')
     if action == 'roll':
         roll(game, now)
@@ -632,9 +698,14 @@ def move(game, seat, body, now, *, auto=False):
     elif action == 'upgrade':
         player['cash'] -= PROPERTIES[tile]['upgrade']
         game['assets'][tile]['level'] += 1
-        log(game, f"{player['name']} улучшает «{PROPERTIES[tile]['name']}».")
+        game.setdefault('built', {})[PROPERTIES[tile]['group']] = game['turn']
+        log(game, f"{player['name']} строит филиал на «{PROPERTIES[tile]['name']}».", important=True, tone='buy')
     elif action == 'sell':
         sell(game, tile, seat)
+    elif action == 'mortgage':
+        pledge(game, tile, seat)
+    elif action == 'redeem':
+        redeem(game, tile, seat)
     elif action == 'pay':
         debt = game['debt']
         game['debt'] = None
@@ -654,6 +725,7 @@ def move(game, seat, body, now, *, auto=False):
         require(len(set(give_tiles)) == len(give_tiles) and len(set(take_tiles)) == len(take_tiles), 'Улица может участвовать в обмене только один раз.')
         target = body.get('target')
         require(target is not None and 0 <= target < len(game['players']), 'Выбери игрока.')
+        require(target != seat and not game['players'][target]['eliminated'], 'Выбери другого игрока.')
         deal = dict(id=secrets.token_hex(6), seller=seat, buyer=target, give_tiles=give_tiles, take_tiles=take_tiles,
                     give_cash=give_cash, take_cash=take_cash)
         require(valid_deal(game, deal), 'Проверь владельцев улиц и балансы участников.')
@@ -661,7 +733,7 @@ def move(game, seat, body, now, *, auto=False):
         game['deals'] = [item for item in deals(game) if not (item['seller'] == seat and item['buyer'] == target)]
         require(len(game['deals']) < MAX_DEALS, 'Слишком много открытых предложений.')
         game['deals'].append(deal)
-        log(game, f"{player['name']} предлагает обмен игроку {game['players'][target]['name']}.", important=True)
+        log(game, f"{player['name']} предлагает обмен игроку {game['players'][target]['name']}.", important=True, tone='deal')
     elif action in ('accept', 'decline', 'cancel'):
         game['deals'].remove(deal)
         if action == 'accept':
@@ -670,11 +742,13 @@ def move(game, seat, body, now, *, auto=False):
                 game['assets'][tile]['owner'] = seat
             for tile in deal['take_tiles']:
                 game['assets'][tile]['owner'] = deal['seller']
-            log(game, f"Сделка: {game['players'][deal['seller']]['name']} и {player['name']} договорились.", important=True)
+            seller = game['players'][deal['seller']]['name']
+            log(game, f"Обмен состоялся: {seller} отдаёт {items_text(game, deal['give_tiles'], deal['give_cash'])}, "
+                      f"{player['name']} отдаёт {items_text(game, deal['take_tiles'], deal['take_cash'])}.", important=True, tone='deal')
         elif action == 'decline':
-            log(game, f"{player['name']} отклоняет предложение {game['players'][deal['seller']]['name']}.")
+            log(game, f"{player['name']} отклоняет обмен с игроком {game['players'][deal['seller']]['name']}.", important=True, tone='deal')
         else:
-            log(game, f"{player['name']} отзывает предложение.")
+            log(game, f"{player['name']} отменяет предложение обмена игроку {game['players'][deal['buyer']]['name']}.", important=True, tone='deal')
     if game['phase'] != 'finished':
         prune_deals(game)
 
@@ -698,10 +772,11 @@ def tick(game, now):
     elif stage == 'debt':
         seat = game['active']
         player, debt = game['players'][seat], game['debt']
-        for tile in allowed(game, seat)['sell']:
-            if player['cash'] >= debt['amount']:
-                break
-            sell(game, tile, seat)
+        while player['cash'] < debt['amount'] and (legal := allowed(game, seat))['sell'] + legal['mortgage']:
+            if legal['sell']:
+                sell(game, legal['sell'][0], seat)
+            else:
+                pledge(game, min(legal['mortgage'], key=lambda tile: PROPERTIES[tile]['price']), seat)
         if player['cash'] < debt['amount']:
             bankrupt(game, now)
         else:
@@ -735,14 +810,18 @@ def bot_step(game, seats=None, *, paced=False):
             body = dict(action='release')
         elif legal.get('roll'):
             upgrade = next((tile for tile in legal['upgrade'] if cash - PROPERTIES[tile]['upgrade'] >= 2400), None)
-            body = dict(action='upgrade', tile=upgrade) if upgrade else dict(action='roll')
+            pledged = next((tile for tile in legal['redeem'] if cash - redeem_price(tile) >= 3000), None)
+            body = (dict(action='redeem', tile=pledged) if pledged else dict(action='upgrade', tile=upgrade) if upgrade
+                    else dict(action='roll'))
         elif legal.get('auction'):
             price = BOARD[player['position']]['price']
             body = dict(action='buy' if legal['buy'] and cash - price >= 900 else 'auction')
         elif legal.get('pay'):
             body = dict(action='pay')
         elif game['phase'] == 'debt' and seat == active and legal:
-            body = dict(action='sell', tile=min(legal['sell'], key=lambda tile: PROPERTIES[tile]['price'])) if legal['sell'] else dict(action='bankrupt')
+            body = (dict(action='sell', tile=legal['sell'][0]) if legal['sell']
+                    else dict(action='mortgage', tile=min(legal['mortgage'], key=lambda tile: PROPERTIES[tile]['price'])) if legal['mortgage']
+                    else dict(action='bankrupt'))
         elif legal.get('decline') and player['bot']:
             deal = next(item for item in deals(game) if item['id'] == legal['decline'][0])
             incoming = deal['give_cash'] + sum(PROPERTIES[tile]['price'] for tile in deal['give_tiles'])
@@ -781,7 +860,9 @@ def view(room, token):
     me = result['me']
     # A proposal is private to the two players who negotiate it.
     result['deals'] = [deal for deal in deals(game) if me is not None and me in (deal['seller'], deal['buyer'])]
-    result.update(chance_notice=game.get('chance_notice'), bail=BAIL, last_roll=game.get('last_roll', game['turn']))
+    result.update(chance_notice=game.get('chance_notice'), bail=BAIL, last_roll=game.get('last_roll', game['turn']),
+                  last_roller=game.get('last_roller'), bonus_notice=game.get('bonus_notice'),
+                  mortgage_turns=MORTGAGE_TURNS.get(game['settings'].get('rules'), MORTGAGE_TURNS['classic']))
     result['players'] = [
         {key: player[key] for key in ('name', 'avatar', 'position', 'cash', 'eliminated', 'bot', 'resigned', 'detained')}
         | {'worth': net_worth(game, seat), 'away': bool(player.get('away'))} for seat, player in enumerate(game['players'])

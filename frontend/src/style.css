@@ -150,3 +150,5 @@ body.camera-dock-active .page-shell,body.camera-dock-active .game-page,body.came
 .camera-publisher.camera-tools.is-folded{width:fit-content!important;max-width:none!important;min-width:0;padding:0;border-radius:14px}
 .camera-tools.is-folded .camera-unfold .my-camera-icon{display:grid!important}
 .camera-tools .camera-fold{display:grid;place-items:center;width:32px;height:32px;padding:0}
+/* A folded panel keeps broadcasting, but its hidden camera frame takes no room. */
+.camera-tools.is-folded .camera-publisher-frame{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden;opacity:0;pointer-events:none}
