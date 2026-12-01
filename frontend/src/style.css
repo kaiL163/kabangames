@@ -166,6 +166,9 @@ body.camera-dock-active .page-shell,body.camera-dock-active .game-page,body.came
 .ready-dock.is-ready button{background:#ffffff1f;color:#fff;box-shadow:none;animation:none}
 @keyframes ready-pulse{0%,100%{box-shadow:0 4px 0 #9fbf2a,0 0 0 0 #d7fb5266}50%{box-shadow:0 4px 0 #9fbf2a,0 0 0 10px #d7fb5200}}
 body:has(.ready-dock) main{padding-bottom:110px}
-body:has(.ready-dock) .reaction-dock,body:has(.ready-dock) .camera-publisher.camera-tools{bottom:calc(92px + env(safe-area-inset-bottom))}
+body:has(.ready-dock) .reaction-dock{bottom:calc(92px + env(safe-area-inset-bottom))}
+/* Wide screens: camera stays bottom-left, «Я готов» sits bottom-right. Narrow ones: the dock is centred and the camera goes above it. */
+@media(min-width:941px){.ready-dock{left:auto;right:16px;transform:none}}
+@media(max-width:940px){body:has(.ready-dock) .camera-publisher.camera-tools{bottom:calc(92px + env(safe-area-inset-bottom))}}
 @media(max-width:600px){.ready-dock{bottom:calc(10px + env(safe-area-inset-bottom))}.ready-dock button{min-width:112px}}
 @media(prefers-reduced-motion:reduce){.ready-dock button{animation:none}}
