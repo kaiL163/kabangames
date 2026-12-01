@@ -14,6 +14,8 @@ THEMES={'normal':{'title':'Обычная','words':WORDS},**json.loads((ROOT/'co
 for theme in THEMES.values():theme['words']=sorted({normalize(word).upper() for word in theme['words']})
 TEAMS=('red','blue','green')
 NAMES={'red':'Красные','blue':'Синие','green':'Зелёные'}
+COLOR_NAMES={**NAMES,'neutral':'мирный житель','assassin':'убийца'}
+VOTE_DELAY=2  # seconds between the team agreeing on a word and the word opening
 def other(team):return 'blue' if team=='red' else 'red'
 def teams(game):return TEAMS[:game.get('team_count',2)]
 def people(room):return {room['host']:room['host_name'],**{token:p['name'] for token,p in room['players'].items()}}
@@ -27,7 +29,7 @@ def alive(game):return [team for team in teams(game) if team not in game['elimin
 def migrate(game):
     game.setdefault('team_count',2);game.setdefault('theme','normal');game.setdefault('bonus',0)
     game.setdefault('time_limits',{team:game.get('seconds',0) for team in TEAMS})
-    game.setdefault('eliminated',[])
+    game.setdefault('eliminated',[]);game.setdefault('clues',[]);game.setdefault('votes',{});game.setdefault('vote_lock',None)
     if game.get('timer_mode')!='turn':
         game.update(timer_mode='turn',bonus=0,time_limits={team:60 for team in TEAMS},clocks={team:60 for team in teams(game)},running_since=time.time() if game['phase'] in ('clue','guess') else None)
     if 'clocks' not in game:
@@ -35,7 +37,7 @@ def migrate(game):
         game['running_since']=time.time() if game['phase'] in ('clue','guess') else None
 
 def setup(room):
-    room['codenames']={'instance':secrets.token_hex(12),'phase':'setup','seats':{},'traitor':False,'seconds':0,'team_count':2,'theme':'normal','bonus':0,'timer_mode':'turn','time_limits':{team:60 for team in TEAMS},'clocks':{},'running_since':None,'eliminated':[],'cards':[],'turn_number':0,'history':[],'clue':None,'winner':None,'reason':'','deadline':None}
+    room['codenames']={'instance':secrets.token_hex(12),'phase':'setup','seats':{},'traitor':False,'seconds':0,'team_count':2,'theme':'normal','bonus':0,'timer_mode':'turn','time_limits':{team:60 for team in TEAMS},'clocks':{},'running_since':None,'eliminated':[],'cards':[],'turn_number':0,'history':[],'clue':None,'winner':None,'reason':'','deadline':None,'clues':[],'votes':{},'vote_lock':None}
 
 def clocks(game,now=None):
     now=time.time() if now is None else now
@@ -48,8 +50,11 @@ def settle(game):
     game['clocks']=clocks(game)
     game['running_since']=None
 
+def clear_votes(game):
+    game.update(votes={},vote_lock=None)
+
 def finish(game,winner,reason):
-    settle(game);game.update(phase='finished',winner=winner,reason=reason,deadline=None)
+    settle(game);clear_votes(game);game.update(phase='finished',winner=winner,reason=reason,deadline=None)
     log(game,reason)
 
 def following(game):
@@ -57,7 +62,7 @@ def following(game):
     return next(order[(index+step)%len(order)] for step in range(1,len(order)+1) if order[(index+step)%len(order)] not in game['eliminated'])
 
 def next_turn(game,penalty=False):
-    previous=game['turn'];settle(game)
+    previous=game['turn'];settle(game);clear_votes(game)
     if previous not in game['eliminated']:game['clocks'][previous]=game['time_limits'][previous] or None
     game['turn']=following(game);game['turn_number']+=1
     game['clocks'][game['turn']]=game['time_limits'][game['turn']] or None
@@ -73,8 +78,43 @@ def eliminate(game,reason):
     if len(alive(game))==1:finish(game,alive(game)[0],f'{NAMES[alive(game)[0]]} — последняя команда в игре. {reason}')
     else:next_turn(game)
 
+def guessers(game,team,roster):
+    """Agents (and a hidden traitor) of the team who are still in the room: they open words together."""
+    return [token for token,seat in seats(game,team) if seat['role']!='captain' and token in roster]
+
+def reveal(game,card):
+    """Open a card and apply its consequences."""
+    clear_votes(game);penalty=game['phase']=='penalty'
+    card['revealed']=True
+    log(game,f'Открыто «{card["word"]}» — {COLOR_NAMES[card["color"]]}.')
+    clue=game['clue']
+    if clue and not penalty and game['clues'] and game['clues'][-1]['id']==clue.get('id'):
+        game['clues'][-1]['results'].append({'word':card['word'],'color':card['color']})
+    if card['color']=='assassin':eliminate(game,'открыт убийца.');return
+    for team in alive(game):
+        if remaining(game,team)==0:finish(game,team,f'{NAMES[team]} нашли всех своих агентов.');return
+    if penalty:game.update(phase='clue',running_since=time.time())
+    elif card['color']!=game['turn']:next_turn(game)
+    elif clue:clue['found']=clue.get('found',0)+1
+
+def vote(game,token,card,roster):
+    """Toggle the agent's vote. When every agent of the team picks the same word, it opens after VOTE_DELAY."""
+    votes=game['votes']
+    if votes.get(token)==card['id']:votes.pop(token)
+    else:votes[token]=card['id']
+    team=guessers(game,game['turn'],roster)
+    choices={votes.get(member) for member in team}
+    if len(choices)==1 and None not in choices:
+        if not game['vote_lock'] or game['vote_lock']['card']!=card['id']:game['vote_lock']={'card':card['id'],'at':time.time()+VOTE_DELAY}
+    else:game['vote_lock']=None
+
 def tick(game):
     migrate(game)
+    lock=game.get('vote_lock')
+    if lock and game['phase']=='guess' and time.time()>=lock['at']:
+        card=next((card for card in game['cards'] if card['id']==lock['card'] and not card['revealed']),None)
+        if card:reveal(game,card)
+        else:clear_votes(game)
     if game['phase'] in ('clue','guess') and clocks(game).get(game['turn']) is not None and clocks(game)[game['turn']]<=0:
         log(game,f'Время команды «{NAMES[game["turn"]]}» истекло. Ход переходит дальше.')
         next_turn(game)
@@ -135,10 +175,15 @@ def action(room,token,body):
     if seat and seat['team'] in game['eliminated']:raise ValueError('Ваша команда выбыла. Дождитесь следующей партии.')
     current=bool(seat and seat['team']==game['turn'])
     if kind=='clue':
-        if not current or seat['role']!='captain' or game['phase']!='clue':raise ValueError('Сейчас шифр даёт капитан команды, которая ходит')
+        # After the team finds one of its words, the captain may give another clue within the same turn.
+        again=game['phase']=='guess' and bool(game['clue']) and game['clue'].get('found',0)>0
+        if not current or seat['role']!='captain' or not(game['phase']=='clue' or again):raise ValueError('Новый шифр можно дать в начале хода или после угаданного слова')
         clue=(getattr(body,'text','') or body.word).strip()
         if not clue or len(clue)>200 or any(ord(char)<32 for char in clue):raise ValueError('Введите шифр длиной до 200 символов')
-        game.update(clue={'text':clue},phase='guess');log(game,f'Шифр команды «{NAMES[game["turn"]]}»: {clue}');return
+        entry={'id':secrets.token_hex(6),'team':game['turn'],'turn':game['turn_number'],'text':clue,'results':[]}
+        game['clues'].append(entry);game['clues']=game['clues'][-120:]
+        clear_votes(game);game.update(clue={'id':entry['id'],'text':clue,'found':0},phase='guess')
+        log(game,f'{"Ещё один шифр" if again else "Шифр"} команды «{NAMES[game["turn"]]}»: {clue}');return
     if kind=='invalid_clue':
         if game['phase']!='guess' or not(host or current and seat['role']=='captain'):raise ValueError('Нарушение подтверждает ведущий или капитан, давший шифр')
         log(game,'Шифр признан неверным. Следующая команда бесплатно открывает своё слово.')
@@ -152,14 +197,9 @@ def action(room,token,body):
         card=next((card for card in game['cards'] if card['id']==body.card_id),None)
         if not card or card['revealed']:raise ValueError('Карточка недоступна')
         if penalty and card['color']!=game['turn']:raise ValueError('При штрафе капитан выбирает только своё слово')
-        card['revealed']=True
-        color_names={**NAMES,'neutral':'мирный житель','assassin':'убийца'}
-        log(game,f'Открыто «{card["word"]}» — {color_names[card["color"]]}.')
-        if card['color']=='assassin':eliminate(game,'открыт убийца.');return
-        for team in alive(game):
-            if remaining(game,team)==0:finish(game,team,f'{NAMES[team]} нашли всех своих агентов.');return
-        if penalty:game.update(phase='clue',running_since=time.time())
-        elif card['color']!=game['turn']:next_turn(game)
+        roster=people(room)
+        if penalty or len(guessers(game,game['turn'],roster))<=1:reveal(game,card)
+        else:vote(game,token,card,roster)
         return
     raise ValueError('Действие недоступно')
 
@@ -175,7 +215,15 @@ def view(room,token):
         themes=[{'id':key,'title':theme['title'],'count':len(theme['words'])} for key,theme in THEMES.items()],
         me={'team':me['team'],'role':me['role'],'ready':me['ready']} if me else None,
         teams={team:[{'id':str(index),'name':roster.get(key,seat['name']),'role':seat['role'] if phase=='finished' or seat['role']=='captain' else 'operative','ready':seat['ready'],'present':key in roster} for index,(key,seat) in enumerate(seats(game,team))] for team in teams(game)},
-        spectators=[name for key,name in roster.items() if key not in game['seats']],counts={team:remaining(game,team) for team in teams(game)})
+        spectators=[name for key,name in roster.items() if key not in game['seats']],counts={team:remaining(game,team) for team in teams(game)},
+        clues=game['clues'],guessers=len(guessers(game,game['turn'],roster)) if game.get('turn') else 0)
+    ballots={}
+    for key,card_id in game['votes'].items():
+        seat=game['seats'].get(key)
+        if seat:ballots.setdefault(card_id,[]).append({'name':roster.get(key,seat['name']),'me':key==token})
+    lock=game['vote_lock']
+    result.update(votes=ballots,my_vote=game['votes'].get(token),
+        vote_lock={'card':lock['card'],'ms':max(0,round((lock['at']-time.time())*1000))} if lock else None)
     result['cards']=[]
     for card in game['cards']:
         see=phase=='finished' or card['revealed'] or me and (me['role']=='captain' or me['role']=='traitor' and (card['color'] in teams(game) and card['color']!=me['team'] or card['color']=='assassin'))

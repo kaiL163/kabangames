@@ -248,8 +248,18 @@ def step_codenames(room, bots):
         card = next(card for card in game['cards'] if card['color'] == team and not card['revealed'])
         act(candidate, 'guess', card_id=card['id'])
     else:
-        card = next(card for card in game['cards'] if not card['revealed'])
-        act(candidate, 'guess', card_id=card['id'])
+        # Agents choose together: bots back the word people already picked, otherwise the first closed one.
+        if game['vote_lock']:
+            return 0
+        votes = list(game['votes'].values())
+        card_id = max(set(votes), key=votes.count) if votes else next(card['id'] for card in game['cards'] if not card['revealed'])
+        voters = [token for token in codenames.guessers(game, team, party.people(room))
+                  if token in bots and game['votes'].get(token) != card_id]
+        for token in voters:
+            if game['phase'] != 'guess' or game['turn'] != team:
+                break
+            act(token, 'guess', card_id=card_id)
+        return len(voters)
     return 1
 
 

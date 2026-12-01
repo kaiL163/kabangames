@@ -128,7 +128,7 @@ class CodenamesTests(unittest.TestCase):
         with self.assertRaises(ValueError):cn.action(room,agent,request(g,'clue',word='Африка'))
         with self.assertRaises(ValueError):cn.action(room,captain,request(g,'guess',card_id='0'))
         cn.action(room,captain,request(g,'clue',text='Африка — 2 или без числа'))
-        self.assertEqual(g['clue'],{'text':'Африка — 2 или без числа'})
+        self.assertEqual(g['clue']['text'],'Африка — 2 или без числа')
 
     def test_timer_and_restart_instance(self):
         room=self.started();g=room['codenames'];g['clocks']={team:60 for team in cn.teams(g)};g['running_since']=time.time()-61
@@ -228,5 +228,44 @@ class CodenamesTests(unittest.TestCase):
         restored=json.loads(json.dumps(room))
         agent=next(t for t,s in restored['codenames']['seats'].items() if s['role']=='operative')
         self.assertTrue(all(c['color'] is None for c in cn.view(restored,agent)['cards']))
+
+    def test_team_vote_opens_word_after_agreement(self):
+        room=self.started(True);g=room['codenames'];captain,_=self.current(room)
+        cn.action(room,captain,request(g,'clue',text='Шифр'))
+        a,b=cn.guessers(g,g['turn'],cn.people(room))
+        own=[c for c in g['cards'] if c['color']==g['turn']]
+        cn.action(room,a,request(g,'guess',card_id=own[0]['id']))
+        self.assertFalse(own[0]['revealed']);self.assertIsNone(g['vote_lock'])
+        self.assertEqual(cn.view(room,b)['votes'][own[0]['id']][0]['me'],False)
+        cn.action(room,b,request(g,'guess',card_id=own[1]['id']))
+        self.assertIsNone(g['vote_lock'])
+        cn.action(room,b,request(g,'guess',card_id=own[0]['id']))
+        self.assertEqual(g['vote_lock']['card'],own[0]['id'])
+        cn.tick(g);self.assertFalse(own[0]['revealed'])
+        # Withdrawing a vote cancels the countdown.
+        cn.action(room,a,request(g,'guess',card_id=own[0]['id']));self.assertIsNone(g['vote_lock'])
+        cn.action(room,a,request(g,'guess',card_id=own[0]['id']))
+        with patch('backend.codenames.time.time',return_value=time.time()+cn.VOTE_DELAY+.1):cn.tick(g)
+        self.assertTrue(own[0]['revealed']);self.assertEqual(g['votes'],{});self.assertIsNone(g['vote_lock'])
+
+    def test_captain_gives_another_clue_after_a_found_word(self):
+        room=self.started();g=room['codenames'];captain,agent=self.give_clue(room)
+        with self.assertRaises(ValueError):cn.action(room,captain,request(g,'clue',text='Рано'))
+        own=next(c for c in g['cards'] if c['color']==g['turn'])
+        cn.action(room,agent,request(g,'guess',card_id=own['id']))
+        turn=g['turn_number']
+        cn.action(room,captain,request(g,'clue',text='Второй'))
+        self.assertEqual(g['turn_number'],turn);self.assertEqual(g['clue']['text'],'Второй');self.assertEqual(g['clue']['found'],0)
+        with self.assertRaises(ValueError):cn.action(room,captain,request(g,'clue',text='Третий'))
+
+    def test_clue_history_records_results(self):
+        room=self.started();g=room['codenames'];captain,agent=self.give_clue(room)
+        team=g['turn'];own=next(c for c in g['cards'] if c['color']==team)
+        wrong=next(c for c in g['cards'] if c['color']=='neutral')
+        cn.action(room,agent,request(g,'guess',card_id=own['id']))
+        cn.action(room,agent,request(g,'guess',card_id=wrong['id']))
+        history=cn.view(room,'b1')['clues']
+        self.assertEqual(len(history),1);self.assertEqual(history[0]['team'],team)
+        self.assertEqual([r['word'] for r in history[0]['results']],[own['word'],wrong['word']])
 
 if __name__=='__main__':unittest.main()

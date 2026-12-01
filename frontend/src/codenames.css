@@ -7,3 +7,26 @@
 .cn-green{--team:#517d45;--team-light:#e2edd7}.cn-team-grid.teams-3{grid-template-columns:repeat(3,minmax(0,1fr))}.cn-team-grid.teams-3 .cn-team{padding:16px}.cn-team-grid.teams-3 .cn-team-heading{flex-wrap:wrap;gap:7px}.cn-settings input[type=number]{width:100%;min-width:0;padding:11px;border:1px solid #d2dbc1;background:#f9fbf1;border-radius:9px;font:inherit;color:#405736}.cn-time-settings{grid-column:1/-1;margin:12px 0}.cn-time-settings>strong{font-size:12px;line-height:1.6}.cn-time-settings label{display:flex;align-items:center;gap:12px;margin:10px 0;font-size:12px;color:var(--team)}.cn-time-settings input{max-width:100px;margin-left:auto}.cn-time-settings small{font-size:11px;line-height:1.7;display:block;color:#718467}.cn-settings>.cn-primary{width:100%}.cn-team-time{margin-top:10px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}.cn-score{min-width:125px}.cn-card.is-green{--card-bg:#83a865;--card-border:#64864a;--card-ink:#f7ffe9;box-shadow:0 3px 0 #597a41}.cn-card strong{white-space:normal;overflow-wrap:anywhere}.cn-clue-form label:first-child{flex-basis:auto}.cn-board.columns-6 .cn-card{min-height:92px}.cn-match-top{flex-wrap:wrap}
 @media(max-width:850px){.cn-team-grid.teams-3{grid-template-columns:1fr 1fr}.cn-team-grid.teams-3>.cn-team:last-child{grid-column:1/-1}.cn-team-grid.teams-3>.cn-team:last-child .cn-join-team{grid-template-columns:1fr 1fr}.cn-my-role{width:100%;max-width:none;margin:0}.cn-small-teams{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:650px){.cn-score{min-width:0;padding:10px 8px}.cn-score small{font-size:9px}.cn-team-time{font-size:12px}.cn-board.columns-6{gap:5px}.cn-board.columns-6 .cn-card{min-height:75px}.cn-card strong{white-space:normal;overflow-wrap:anywhere;font-size:clamp(9px,2.7vw,14px)}.cn-board.columns-6 .cn-card strong{font-size:clamp(8px,2.3vw,12px)}.cn-small-teams{grid-template-columns:1fr}.cn-settings>.cn-primary{grid-column:1/-1}.cn-clue-form label:first-child{flex-basis:100%}}
+
+.cn-card{position:relative}
+.cn-card.is-voted{box-shadow:0 0 0 3px #d7fb52,0 10px 24px #0002}
+.cn-votes{position:absolute;top:6px;right:6px;display:flex;gap:3px;flex-wrap:wrap;justify-content:flex-end;max-width:70%}
+.cn-votes i{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#191a24;color:#fff;font-style:normal;font-size:10px;font-weight:800;box-shadow:0 0 0 2px #fffdf4}
+.cn-votes i.mine{background:#d7fb52;color:#191a24}
+.cn-lock{position:absolute;left:8px;right:8px;bottom:6px;height:16px;border-radius:99px;background:#191a2433;overflow:hidden;font-size:9px;font-weight:800;line-height:16px;letter-spacing:.06em;color:#191a24;text-align:center}
+.cn-lock:before{content:'';position:absolute;inset:0;background:#d7fb52;transform-origin:left;animation:cn-lock var(--lock-ms,2000ms) linear forwards;z-index:-1}
+.cn-lock{isolation:isolate}
+@keyframes cn-lock{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.cn-clue-form:has(small){flex-wrap:wrap}
+.cn-clue-form small{flex-basis:100%;font-size:12px;color:#6f7168}
+.cn-clue-history>div{display:grid;gap:8px;max-height:320px;overflow:auto}
+.cn-clue-history article{padding:10px 12px;border-radius:10px;background:#f6f4ea;border-left:3px solid var(--team,#999)}
+.cn-clue-history article.cn-red{--team:#c94a3a}.cn-clue-history article.cn-blue{--team:#3f6fb0}.cn-clue-history article.cn-green{--team:#3f8f5a}
+.cn-clue-history header{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.cn-clue-history header b{font-size:14px;overflow-wrap:anywhere}
+.cn-clue-history header small,.cn-clue-history article>small{font-size:11px;color:#7b7d72;white-space:nowrap}
+.cn-clue-history ul{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0 0;padding:0;list-style:none}
+.cn-clue-history li{font-size:11px;font-weight:700;padding:3px 7px;border-radius:6px;background:#e7e5dc;color:#4b4d45}
+.cn-clue-history li.is-red{background:#f3d9d3;color:#9b3a2c}.cn-clue-history li.is-blue{background:#d9e4f2;color:#2f5a95}.cn-clue-history li.is-green{background:#d8ecdd;color:#2f7246}
+.cn-clue-history li.is-assassin{background:#191a24;color:#fff}
+@media(prefers-reduced-motion:reduce){.cn-lock:before{animation-duration:1ms}}
