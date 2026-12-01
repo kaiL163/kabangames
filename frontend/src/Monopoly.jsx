@@ -2,7 +2,7 @@ import React, {useContext, useEffect, useLayoutEffect, useRef, useState} from 'r
 import {Link, useNavigate, useSearchParams} from 'react-router-dom'
 import {AccountLink, Avatar, useAccount} from './Account.jsx'
 import {CaseDialog} from './DetectiveUI.jsx'
-import CameraStrip, {CameraContext, CameraTile, MyCameraTile} from './CameraStrip.jsx'
+import CameraStrip, {CameraContext, CameraTile} from './CameraStrip.jsx'
 import './monopoly.css'
 import './colonist.css'
 
@@ -1137,7 +1137,7 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
   const cameras = Object.fromEntries([[data.host_name, data.host_camera_on ? data.host_camera : null],
     ...(data.players || []).map(p => [p.name, p.camera_on && p.connected !== false ? p.camera_id : null])])
   const action = (name, fields) => onAction({action:name, match_id:game.id, rev:game.rev, ...fields})
-  const myCameraOn = Boolean(cameraState?.enabled && cameraState?.video)
+  const myCameraOn = Boolean(cameraState?.enabled && cameraState?.video && cameraState?.myCamera)
   const playing = game.me !== null && !game.players?.[game.me]?.eliminated && game.phase !== 'finished'
   return <main className={`mp-app${game.phase !== 'lobby' ? ' mp-live theme-keep' : ''}`}>
     {game.phase === 'lobby' && <Nav room={room} city={game}/>}
@@ -1155,7 +1155,7 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
             <h2>Игроки</h2><ul className="mp-players">
               {game.players.map((player, seat) => {
                 // A live camera fills the whole card; the name and money sit on the picture.
-                const cam = player.eliminated ? null : seat === game.me ? (myCameraOn ? <MyCameraTile/> : null)
+                const cam = player.eliminated ? null : seat === game.me ? (myCameraOn ? <CameraTile self stream={cameraState.myCamera} name={`${player.name} · ты`}/> : null)
                   : !player.bot && cameras[player.name] ? <CameraTile stream={cameras[player.name]} name={player.name}/> : null
                 return <li key={seat} style={{'--player':COLORS[seat]}} className={[shownActive === seat && 'is-active', showBonus && bonus.seat === seat && 'has-bonus', cam && 'has-cam'].filter(Boolean).join(' ') || undefined}>
                 {showBonus && bonus.seat === seat && <span className="mp-bonus-float" aria-hidden="true">+{money(bonus.amount)}</span>}

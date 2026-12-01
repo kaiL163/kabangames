@@ -19,33 +19,16 @@ function CameraZoom({src,name,onClose}) {
  useEffect(()=>{dialog.current.showModal();return()=>dialog.current?.close()},[])
  return createPortal(<dialog ref={dialog} className="camera-zoom" onCancel={onClose} onClick={event=>{if(event.target===event.currentTarget)onClose()}}><div className="camera-zoom-header"><strong>{name}</strong><button autoFocus onClick={onClose} aria-label="Закрыть увеличенную камеру">Закрыть ×</button></div><iframe title={`Увеличенная камера: ${name}`} src={src} allow="autoplay; fullscreen" referrerPolicy="no-referrer"/></dialog>,document.body)
 }
-export function CameraTile({stream, name}) {
+export function CameraTile({stream, name, self=false}) {
  const {video, myCamera} = useContext(CameraContext)
  const [zoom,setZoom]=useState(false)
  const desktop=useDesktop()
  if (!video || !stream) return <div className="player-camera-placeholder">☺</div>
- if (stream === myCamera) return <div className="player-camera-placeholder">Ты</div>
+ if (stream === myCamera && !self) return <div className="player-camera-placeholder">Ты</div>
  const params = new URLSearchParams({room:video.room,password:video.password,scene:'',view:stream,noaudio:'',cleanoutput:''})
  const src=`https://vdo.ninja/#${params}`
  function popout(){window.open(src,'_blank','popup=yes,width=960,height=600,resizable=yes,scrollbars=yes,noopener,noreferrer')}
  return <div className="player-camera"><iframe title={`Камера: ${name}`} src={src} allow="autoplay; fullscreen" referrerPolicy="no-referrer"/><div className="camera-tile-actions"><button type="button" onClick={()=>setZoom(true)} aria-label={`Увеличить камеру: ${name}`} title="Увеличить">⛶</button>{desktop&&<button type="button" onClick={popout} aria-label={`Камера ${name} в отдельном окне`} title="В отдельное окно">↗</button>}</div>{zoom&&<CameraZoom src={src} name={name} onClose={()=>setZoom(false)}/>}</div>
-}
-// My own picture straight from the webcam: no round trip through the video server, mirrored like a mirror.
-export function MyCameraTile() {
- const ref=useRef(null)
- const [failed,setFailed]=useState(false)
- useEffect(()=>{
-  let stream=null,stopped=false
-  navigator.mediaDevices?.getUserMedia?.({video:true,audio:false}).then(media=>{
-   if(stopped){media.getTracks().forEach(track=>track.stop());return}
-   stream=media
-   if(ref.current){ref.current.srcObject=media;ref.current.play?.().catch(()=>{})}
-  }).catch(()=>setFailed(true))
-  if(!navigator.mediaDevices?.getUserMedia)setFailed(true)
-  return()=>{stopped=true;stream?.getTracks().forEach(track=>track.stop())}
- },[])
- if(failed)return <div className="player-camera-placeholder">Ты</div>
- return <div className="player-camera is-mine"><video ref={ref} autoPlay muted playsInline aria-label="Моя камера"/></div>
 }
 export function CameraPlayers() {
  const {hostCamera,hostName,players,video} = useContext(CameraContext)
