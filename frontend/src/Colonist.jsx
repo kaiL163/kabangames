@@ -1,7 +1,7 @@
 import React, {useEffect, useId, useLayoutEffect, useRef, useState} from 'react'
 import {Link} from 'react-router-dom'
 import {AccountLink} from './Account.jsx'
-import {PlayerName} from './RoomPeople.jsx'
+import {PlayerName, ReadyDock} from './RoomPeople.jsx'
 import {CaseDialog} from './DetectiveUI.jsx'
 import {Dice, Icon} from './ColonistArt.jsx'
 import './colonist.css'
@@ -376,7 +376,7 @@ function IslandLobby({game, room, data, act, onReady, onManage, busy}) {
         <button className="isle-button" disabled={busy || count >= 4} onClick={() => act({action:'add_bot'})}>Добавить бота</button>
         <button className="isle-button" disabled={busy || !game.bots} onClick={() => act({action:'remove_bot'})}>Убрать бота</button>
         <button className="isle-button is-primary" disabled={busy || count < 2 || data.players.some(p => !p.ready)} onClick={() => act({action:'start'})}>{count < 2 ? 'Нужен ещё участник' : data.players.some(p => !p.ready) ? 'Ждём готовности' : 'Начать партию'}</button>
-      </> : <button className="isle-button is-primary" disabled={busy} onClick={onReady}>{data.me_ready ? 'Готов ✓' : 'Я готов'}</button>}</div>
+      </> : <ReadyDock ready={data.me_ready} onToggle={onReady} busy={busy}/>}</div>
     </section>
   </div>
 }

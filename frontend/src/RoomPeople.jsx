@@ -32,3 +32,13 @@ export function RoundHeader({room, onBack, onRules}) {
     </div>
   </div>
 }
+
+// One «Я готов» for every lobby: pinned to the bottom of the screen, so it is always in sight.
+export function ReadyDock({ready, onToggle, busy, hint}) {
+  return <div className={`ready-dock theme-keep${ready ? ' is-ready' : ''}`} role="region" aria-label="Готовность">
+    <span className="ready-dock-mark" aria-hidden="true">{ready ? '✓' : '!'}</span>
+    <div><b>{ready ? 'Ты готов' : 'Ты ещё не готов'}</b>
+      <small>{hint ?? (ready ? 'Ждём остальных и старта от ведущего.' : 'Нажми, когда будешь готов начать.')}</small></div>
+    <button type="button" disabled={busy} aria-pressed={ready} onClick={onToggle}>{ready ? 'Готов ✓' : 'Я готов'}</button>
+  </div>
+}

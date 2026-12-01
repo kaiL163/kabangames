@@ -2,6 +2,7 @@ import React, {useContext, useEffect, useLayoutEffect, useRef, useState} from 'r
 import {Link, useNavigate, useSearchParams} from 'react-router-dom'
 import {AccountLink, Avatar, useAccount} from './Account.jsx'
 import {CaseDialog} from './DetectiveUI.jsx'
+import {ReadyDock} from './RoomPeople.jsx'
 import CameraStrip, {CameraContext, CameraTile} from './CameraStrip.jsx'
 import {DiceThrow, Die, MotionToggle, SoundToggle, THROW_MS} from './MonopolyDice.jsx'
 import './monopoly.css'
@@ -402,7 +403,7 @@ function RoomLobby({game, data, room, action, busy, toggleReady, managePlayer, l
         {game.bots > 0 && <button disabled={busy} onClick={() => action('remove_bot')}>Убрать бота</button>}
         <button className="mp-primary" disabled={busy || occupied !== capacity || data.players.some(p => !p.ready)}
           onClick={() => action('start')}>Начать партию</button>
-      </> : <button className="mp-primary" disabled={busy} onClick={toggleReady}>{data.me_ready ? 'Готов ✓' : 'Я готов'}</button>}
+      </> : <ReadyDock ready={data.me_ready} onToggle={toggleReady} busy={busy}/>}
       <button onClick={leave}>Выйти</button>
     </div>
   </div>
