@@ -21,6 +21,24 @@ ECONOMY_VERSION = 2  # version 1 used ten times smaller amounts
 POSITION_PRICES = {1: 600, 3: 600, 5: 2000, 6: 1000, 8: 1000, 9: 1200, 11: 1400, 12: 1500, 13: 1400, 14: 1600,
                    15: 2000, 16: 1800, 18: 1800, 19: 2000, 21: 2200, 23: 2200, 24: 2400, 25: 2000, 26: 2600,
                    27: 2600, 28: 1500, 29: 2800, 31: 3000, 32: 3000, 34: 3200, 35: 2000, 37: 3500, 39: 4000}
+# Street rent by position: base, then 1-4 branches and the top level (★), plus the price of one branch.
+POSITION_RENTS = {
+    1: ((20, 100, 300, 900, 1600, 2500), 500), 3: ((40, 200, 600, 1800, 3200, 4500), 500),
+    6: ((60, 300, 900, 2700, 4000, 5500), 500), 8: ((60, 300, 900, 2700, 4000, 5500), 500),
+    9: ((80, 400, 1000, 3000, 4500, 6000), 500),
+    11: ((100, 500, 1500, 4500, 6250, 7500), 750), 13: ((100, 500, 1500, 4500, 6250, 7500), 750),
+    14: ((120, 600, 1800, 5000, 7000, 9000), 750),
+    16: ((140, 700, 2000, 5500, 7500, 9500), 1000), 18: ((140, 700, 2000, 5500, 7500, 9500), 1000),
+    19: ((160, 800, 2200, 6000, 8000, 10000), 1000),
+    21: ((180, 900, 2500, 7000, 8750, 10500), 1250), 23: ((180, 900, 2500, 7000, 8750, 10500), 1250),
+    24: ((200, 1000, 3000, 7500, 9250, 11000), 1250),
+    26: ((220, 1100, 3300, 8000, 9750, 11500), 1500), 27: ((220, 1100, 3300, 8000, 9750, 11500), 1500),
+    29: ((240, 1200, 3600, 8500, 10250, 12000), 1500),
+    31: ((260, 1300, 3900, 9000, 11000, 12750), 1750), 32: ((260, 1300, 3900, 9000, 11000, 12750), 1750),
+    34: ((280, 1500, 4500, 10000, 12000, 14000), 1750),
+    37: ((350, 1750, 5000, 11000, 13000, 15000), 2000), 39: ((500, 2000, 6000, 14000, 17000, 20000), 2000),
+}
+MAX_LEVEL = 5
 # Like railroads and utilities in the classic game: no upgrades, rent depends on how many the owner holds.
 SPECIAL = {'transport': 'station', 'service': 'utility'}
 STATION_RENT = (250, 500, 1000, 2000)
@@ -101,6 +119,9 @@ BOARD = [dict(BOARD[old], art=old) for old in BOARD_ORDER]
 for _position, _price in POSITION_PRICES.items():
     assert BOARD[_position]['kind'] == 'property'
     BOARD[_position].update(price=_price, rent=_price // 5, upgrade=0 if BOARD[_position].get('special') else _price // 2)
+for _position, (_rents, _branch) in POSITION_RENTS.items():
+    assert BOARD[_position]['kind'] == 'property' and not BOARD[_position].get('special')
+    BOARD[_position].update(rent=_rents[0], rents=list(_rents), upgrade=_branch)
 DETENTION = 10
 PROPERTIES = {str(i): tile for i, tile in enumerate(BOARD) if tile['kind'] == 'property'}
 CHANCE = {
@@ -259,8 +280,9 @@ def rent_for(game, tile, dice_total):
         return STATION_RENT[min(owned, len(STATION_RENT)) - 1]
     if spec.get('special') == 'utility':
         return UTILITY_FACTOR[min(owned, len(UTILITY_FACTOR)) - 1] * dice_total
-    multiplier = 2 if owns_group(game, asset['owner'], spec['group']) else 1
-    return spec['rent'] * (multiplier + asset['level'] * 2)
+    if asset['level']:
+        return spec['rents'][min(asset['level'], MAX_LEVEL)]
+    return spec['rent'] * (2 if owns_group(game, asset['owner'], spec['group']) else 1)
 
 
 def owns_group(game, seat, group):
@@ -493,7 +515,7 @@ def allowed(game, seat):
         return choices
     tile = str(player['position'])
     owned = [tile for tile, asset in game['assets'].items() if asset['owner'] == seat]
-    upgrade = [tile for tile in owned if game['assets'][tile]['level'] < 3 and not PROPERTIES[tile].get('special')
+    upgrade = [tile for tile in owned if game['assets'][tile]['level'] < MAX_LEVEL and not PROPERTIES[tile].get('special')
                and player['cash'] >= PROPERTIES[tile]['upgrade'] and owns_group(game, seat, PROPERTIES[tile]['group'])]
     if stage == 'roll':
         return dict(choices, roll=True, bail=bool(player['detained']) and player['cash'] >= BAIL,

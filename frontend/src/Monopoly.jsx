@@ -59,7 +59,8 @@ function rentFor(game, index) {
   const owned = ownedIn(game, asset.owner, tile.group)
   if (tile.special === 'station') return STATION_RENT[Math.min(owned, 4) - 1]
   if (tile.special === 'utility') return `🎲×${UTILITY_FACTOR[Math.min(owned, 2) - 1]}`
-  return tile.rent * ((ownsGroup(game, asset.owner, tile.group) ? 2 : 1) + asset.level * 2)
+  if (asset.level) return tile.rents[Math.min(asset.level, 5)]
+  return tile.rent * (ownsGroup(game, asset.owner, tile.group) ? 2 : 1)
 }
 const rentText = value => typeof value === 'number' ? money(value) : `сумма кубиков ${value.slice(2)}`
 const MODES = {
@@ -535,7 +536,7 @@ function Board({game, selected, onSelect, trade, controls, children, moving = fa
         {tile.price && (asset
           ? <small className="mp-price is-owned" title={`Аренда · ${game.players[asset.owner].name}`}>{typeof rent === 'number' ? short(rent) : rent}</small>
           : <small className="mp-price">{short(tile.price)}</small>)}
-        {asset?.level > 0 && <span className="mp-upgrades" aria-label={`Улучшений: ${asset.level}`}>◆ {asset.level}</span>}
+        {asset?.level > 0 && <span className={`mp-upgrades${asset.level >= 5 ? ' is-top' : ''}`} aria-label={`Филиалов: ${asset.level}`}>{asset.level >= 5 ? '★' : '★'.repeat(asset.level)}</span>}
         <span className="mp-tokens">{game.players.map((player, seat) =>
           player.position === index && !player.eliminated
             ? <span key={seat} data-seat={seat} className={`mp-token${seat === game.active ? ' is-active' : ''}`} title={player.name}>
@@ -807,7 +808,8 @@ function TileCard({game, selected, anchor, close, action, busy}) {
   const rows = !tile.rent ? []
     : special === 'station' ? STATION_RENT.map((value, i) => [`${i + 1} ${i ? 'вокзала' : 'вокзал'}`, money(value)])
     : special === 'utility' ? UTILITY_FACTOR.map((value, i) => [`${i + 1} ${i ? 'службы' : 'служба'}`, `кубики ×${value}`])
-    : [['Базовая аренда', 1], ['Вся группа', 2], ['1 улучшение', 4], ['2 улучшения', 6], ['3 улучшения', 8]].map(([label, factor]) => [label, money(tile.rent * factor)])
+    : [['Базовая рента', tile.rents[0]], ['Вся группа', tile.rents[0] * 2], ['★', tile.rents[1]], ['★★', tile.rents[2]],
+      ['★★★', tile.rents[3]], ['★★★★', tile.rents[4]], [<span className="mp-top-star">★</span>, tile.rents[5]]].map(([label, value]) => [label, money(value)])
   const sale = tile.price ? Math.floor((tile.price + (asset?.level ?? 0) * tile.upgrade) / 2) : 0
   const mine = asset && asset.owner === game.me
   return <aside ref={card} className={`mp-tile-card${place ? ' is-floating' : ''}`} role="dialog" aria-label={tile.name}
@@ -820,21 +822,21 @@ function TileCard({game, selected, anchor, close, action, busy}) {
     {tile.price ? <div className="mp-tile-card-body">
       <p>{special === 'station' ? 'Чем больше вокзалов у владельца, тем дороже стоянка на каждом. Улучшать нельзя.'
         : special === 'utility' ? 'Платишь сумму, выпавшую на кубиках, умноженную на 4 или на 10. Улучшать нельзя.'
-        : `Аренда растёт, если собрать всю группу (${inGroup.length} ${inGroup.length === 2 ? 'объекта' : 'объектов'}), и с каждым улучшением.`}</p>
-      <dl className="mp-rent-table">{rows.map(([label, value], index) => <div key={label} className={index === current ? 'is-current' : undefined}>
+        : `Собери всю группу (${inGroup.length} ${inGroup.length === 2 ? 'объекта' : 'объектов'}) и строй филиалы, чтобы увеличить ренту.`}</p>
+      <dl className="mp-rent-table">{rows.map(([label, value], index) => <div key={index} className={index === current ? 'is-current' : undefined}>
         <dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       <dl className="mp-rent-table">
         <div><dt>Стоимость</dt><dd>{money(tile.price)}</dd></div>
-        {!special && <div><dt>Улучшение</dt><dd>{money(tile.upgrade)}</dd></div>}
+        {!special && <div><dt>Покупка филиала</dt><dd>{money(tile.upgrade)}</dd></div>}
         <div><dt>Продажа банку</dt><dd>{money(sale)}</dd></div>
       </dl>
       <p className="mp-tile-owner">{owner
-        ? <><i style={{background: COLORS[asset.owner]}}/>{mine ? 'Твой объект' : `Владелец: ${owner.name}`} · улучшений {asset.level} из 3 · группа {ownedInGroup}/{inGroup.length}</>
+        ? <><i style={{background: COLORS[asset.owner]}}/>{mine ? 'Твой объект' : `Владелец: ${owner.name}`} · филиалов {asset.level} из 5 · группа {ownedInGroup}/{inGroup.length}</>
         : 'Свободный объект'}</p>
       {(legal.upgrade?.includes(id) || legal.sell?.includes(id)) ? <div className="mp-choice">
-        {legal.upgrade?.includes(id) && <button className="mp-primary" disabled={busy} onClick={() => action('upgrade', {tile: id})}>Улучшить за {money(tile.upgrade)}</button>}
+        {legal.upgrade?.includes(id) && <button className="mp-primary" disabled={busy} onClick={() => action('upgrade', {tile: id})}>Филиал за {money(tile.upgrade)}</button>}
         {legal.sell?.includes(id) && <button disabled={busy} onClick={() => action('sell', {tile: id})}>Продать за {money(sale)}</button>}
-      </div> : mine && <p className="mp-action-hint">{special ? 'Этот объект не улучшается.' : asset.level >= 3 ? 'Улучшено до максимума.'
+      </div> : mine && <p className="mp-action-hint">{special ? 'Этот объект не улучшается.' : asset.level >= 5 ? 'Построено по максимуму.'
         : ownedInGroup < inGroup.length ? 'Собери всю группу, чтобы улучшать объект.'
         : 'Улучшать и продавать можно в свой ход.'}</p>}
     </div> : <div className="mp-tile-card-body"><p>{tile.description ?? KIND_TEXT[tile.kind]}</p></div>}
@@ -893,7 +895,8 @@ function Feed({game, busy, action}) {
   </section>
 }
 
-const RENT_STEPS = [['База', 1], ['Вся группа', 2], ['◆', 4], ['◆◆', 6], ['◆◆◆', 8]]
+// Rent of a 1 800k street, from base to the top branch level.
+const RENT_STEPS = [['База', 140], ['Группа', 280], ['★', 700], ['★★', 2000], ['★★★', 5500], ['★★★★', 7500], ['★', 9500]]
 const CELLS = [
   ['➜', 'Старт', '+2,000k', 'good'], ['?', 'Шанс', 'карта', ''], ['₽', 'Сбор', '−1,000k', 'bad'],
   ['★', 'Премия', '+650k', 'good'], ['♧', 'Парк', 'отдых', ''], ['↪', 'Арест', 'в тюрьму', 'bad'],
@@ -919,7 +922,7 @@ function RulesSheet({game}) {
         <span>или</span>
         <div><b>Богаче всех</b><small>через {rounds} кругов</small></div>
       </div>
-      <p>Богатство = деньги + улицы + улучшения.</p>
+      <p>Богатство = деньги + улицы + филиалы.</p>
     </RuleCard>
 
     <RuleCard icon="🎲" title="Ход">
@@ -942,12 +945,12 @@ function RulesSheet({game}) {
     </RuleCard>
 
     <RuleCard icon="📈" title="Аренда растёт" wide>
-      <div className="mp-rule-rent" role="img" aria-label="Аренда: база ×1, вся группа ×2, улучшения ×4, ×6, ×8">
-        {RENT_STEPS.map(([label, factor]) => <div key={label} style={{'--h': factor / 8}}>
-          <b>×{factor}</b><i/><small>{label}</small>
+      <div className="mp-rule-rent" role="img" aria-label="Аренда улицы за 1,800k: от 140k до 9,500k">
+        {RENT_STEPS.map(([label, value], index) => <div key={index} style={{'--h': Math.max(value / 9500, .04)}}>
+          <b>{money(value)}</b><i/><small className={index === RENT_STEPS.length - 1 ? 'mp-top-star' : undefined}>{label}</small>
         </div>)}
       </div>
-      <p>Собери <b>всю группу одного цвета</b> — аренда ×2 и можно строить до трёх улучшений ◆.</p>
+      <p>Пример — улица за 1,800k. Собери <b>всю группу одного цвета</b>: аренда ×2 и можно строить до 5 филиалов ★.</p>
     </RuleCard>
 
     <RuleCard icon="🚉" title="Вокзалы">
@@ -958,8 +961,8 @@ function RulesSheet({game}) {
 
     <RuleCard icon="⚡" title="Службы">
       <div className="mp-rule-split">
-        <div><b>1 служба</b><span>🎲 × 4</span><small>сумма кубиков</small></div>
-        <div><b>Обе службы</b><span>🎲 × 10</span><small>сумма кубиков</small></div>
+        <div><b>1 служба</b><span>🎲 × 40</span><small>сумма кубиков</small></div>
+        <div><b>Обе службы</b><span>🎲 × 100</span><small>сумма кубиков</small></div>
       </div>
       <p>Выпало 7 — платишь 280k или 700k. Без улучшений.</p>
     </RuleCard>

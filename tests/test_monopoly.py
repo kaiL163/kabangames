@@ -255,6 +255,21 @@ class MonopolyRulesTests(unittest.TestCase):
         city.restore(old)
         self.assertEqual(old['players'][0]['cash'], 12340)
 
+    def test_street_rent_follows_the_branch_table(self):
+        self.assertEqual(city.BOARD[16]['rents'], [140, 700, 2000, 5500, 7500, 9500])
+        self.assertEqual((city.BOARD[16]['upgrade'], city.BOARD[39]['upgrade']), (1000, 2000))
+        group = [t for t, spec in city.PROPERTIES.items() if spec['group'] == city.BOARD[16]['group']]
+        self.game['assets'] = {'16': {'owner': 1, 'level': 0}}
+        self.assertEqual(city.rent_for(self.game, '16', 7), 140)
+        self.game['assets'] = {t: {'owner': 1, 'level': 0} for t in group}
+        self.assertEqual(city.rent_for(self.game, '16', 7), 280)
+        for level, rent in enumerate([700, 2000, 5500, 7500, 9500], 1):
+            self.game['assets']['16']['level'] = level
+            self.assertEqual(city.rent_for(self.game, '16', 7), rent)
+        self.game['active'] = 1
+        city.phase(self.game, 'roll', 105)
+        self.assertNotIn('16', city.allowed(self.game, 1)['upgrade'])
+
     def test_bot_party_reaches_end(self):
         self.assertTrue(monopoly_check())
 

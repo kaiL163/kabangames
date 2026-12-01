@@ -575,3 +575,9 @@ body:has(.mp-live){overflow:hidden}
 .mp-rule-stations{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .mp-rule-stations>div{display:grid;justify-items:center;gap:4px;padding:8px 4px;border-radius:12px;background:#fff;border-top:4px solid #65758a}
 .mp-rule-stations span{font-size:13px;letter-spacing:-.25em;white-space:nowrap}.mp-rule-stations b{font-size:14px}
+
+.mp-rule-rent{grid-template-columns:repeat(7,minmax(0,1fr))}
+.mp-rule-rent b{font-size:12px;white-space:nowrap}
+.mp-top-star{color:#e6a817;font-size:1.25em}
+.mp-upgrades.is-top{color:#e6a817}
+@media(max-width:640px){.mp-rule-rent b{font-size:10px}}
