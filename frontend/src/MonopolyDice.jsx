@@ -2,6 +2,7 @@ import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'reac
 
 // One throw lasts THROW_MS; Monopoly.jsx and backend DICE_SECONDS use the same length, so the token walks after it.
 export const THROW_MS = 1400
+const CALM_MS = 700
 const PIPS = {1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9]}
 // Each face sits on one side of the cube; the rotation brings that face up, towards the camera above the table.
 const FACES = [[1, 'rotateY(0deg)'], [6, 'rotateY(180deg)'], [3, 'rotateY(90deg)'], [4, 'rotateY(-90deg)'], [2, 'rotateX(90deg)'], [5, 'rotateX(-90deg)']]
@@ -24,6 +25,25 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pointerdown', unlock, {passive: true})
   window.addEventListener('keydown', unlock)
 }
+// Full throw or a calm one in place. Without a choice the calm one follows the system "reduce motion" setting.
+const MOTION_KEY = 'kaban-mp-dice-motion'
+export function fullThrow() {
+  try { const saved = localStorage.getItem(MOTION_KEY); if (saved) return saved === 'full' } catch { /* private mode */ }
+  return !reduced()
+}
+export function MotionToggle() {
+  const [full, setFull] = useState(fullThrow)
+  return <button type="button" className="mp-sound-toggle" aria-pressed={full}
+    title={full ? 'Спокойный бросок без полёта' : 'Полная анимация броска'}
+    aria-label={full ? 'Полная анимация кубиков включена' : 'Полная анимация кубиков выключена'}
+    onClick={() => { const next = !full; setFull(next); try { localStorage.setItem(MOTION_KEY, next ? 'full' : 'calm') } catch { /* private mode */ } }}>
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="9" cy="9" r="1.2" fill="currentColor"/><circle cx="15" cy="15" r="1.2" fill="currentColor"/>
+      {full ? <circle cx="15" cy="9" r="1.2" fill="currentColor"/> : <path d="M3 21 21 3"/>}
+    </svg>
+  </button>
+}
+
 export function soundOn() {
   try { return localStorage.getItem(SOUND_KEY) !== '0' } catch { return true }
 }
@@ -133,14 +153,28 @@ export function DiceThrow({values, animate, color = '#c0533a'}) {
 
   useLayoutEffect(() => {
     if (!animate) return
-    if (reduced() || !stage.current?.animate) {
-      playThrow(false)
+    if (!stage.current?.animate) {
       setSettled(true)
       return
     }
+    const running = []
+    if (!fullThrow()) {
+      // Calm throw: the dice drop where they lie, hop once and finish their turn. No flight across the board.
+      playThrow(false)
+      const calm = {duration: CALM_MS, fill: 'backwards', easing: 'ease-out'}
+      pose.forEach((die, index) => {
+        const [x, y] = die.end
+        const hops = [[0, .9, 0], [.45, 0, 1], [.65, .15, 1], [.82, 0, 1], [1, 0, 1]]
+        running.push(dice[index].current.animate(hops.map(([offset, z, opacity]) => ({offset, transform: place(x, y, z), opacity})), calm))
+        running.push(shadows[index].current.animate(hops.map(([offset, z, opacity]) => ({offset, transform: shade(x, y, z), opacity: opacity * .85})), calm))
+        const turn = share => `rotateZ(${die.spin + 90 * share * (index ? 1 : -1)}deg) rotateX(${die.rx + 360 * share}deg) rotateY(${die.ry}deg)`
+        running.push(cubes[index].current.animate([{transform: turn(1)}, {offset: .45, transform: turn(.25)}, {transform: turn(0)}], calm))
+      })
+      const done = setTimeout(() => setSettled(true), CALM_MS)
+      return () => { clearTimeout(done); running.forEach(animation => animation.cancel()) }
+    }
     playThrow(true)
     const timing = {duration: THROW_MS, fill: 'backwards'}
-    const running = []
     pose.forEach((die, index) => {
       const path = flight(index, die.end)
       running.push(dice[index].current.animate(path.map(({offset, x, y, z}) => ({offset, transform: place(x, y, z), opacity: offset < .1 ? 0 : 1})), timing))
@@ -176,7 +210,7 @@ export function DiceThrow({values, animate, color = '#c0533a'}) {
           </div>
         </React.Fragment>)}
       </div>
-      {animate && !settled && <Hoof color={color} innerRef={hand}/>}
+      {animate && !settled && fullThrow() && <Hoof color={color} innerRef={hand}/>}
     </div>
     <span className={`mp-dice-sum${double && settled ? ' is-double' : ''}`} aria-hidden={!settled}>
       {settled ? `${values[0]} + ${values[1]} = ${values[0] + values[1]}${double ? ' · дубль!' : ''}` : 'Бросок…'}

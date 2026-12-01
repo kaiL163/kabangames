@@ -3,7 +3,7 @@ import {Link, useNavigate, useSearchParams} from 'react-router-dom'
 import {AccountLink, Avatar, useAccount} from './Account.jsx'
 import {CaseDialog} from './DetectiveUI.jsx'
 import CameraStrip, {CameraContext, CameraTile} from './CameraStrip.jsx'
-import {DiceThrow, Die, SoundToggle, THROW_MS} from './MonopolyDice.jsx'
+import {DiceThrow, Die, MotionToggle, SoundToggle, THROW_MS} from './MonopolyDice.jsx'
 import './monopoly.css'
 import './colonist.css'
 
@@ -1127,6 +1127,7 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
       : <>
         <div className="mp-match-title"><div className="mp-match-brand">
           <img src="/images/monopoly-logo.webp" alt="" width="44" height="46"/><h1>Kaban Monopoly</h1></div><div className="mp-inline">
+          <MotionToggle/>
           <SoundToggle/>
           <button onClick={() => setRules(true)}>Правила</button>
           <button onClick={() => playing ? setConfirmLeave(true) : leave()}>Выйти</button>
