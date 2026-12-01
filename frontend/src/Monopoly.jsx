@@ -1153,14 +1153,17 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
         <div className="mp-match">
           <section ref={playersPanel} className="mp-player-panel" aria-label="Игроки">
             <h2>Игроки</h2><ul className="mp-players">
-              {game.players.map((player, seat) => <li key={seat} style={{'--player':COLORS[seat]}} className={[shownActive === seat && 'is-active', showBonus && bonus.seat === seat && 'has-bonus'].filter(Boolean).join(' ') || undefined}>
+              {game.players.map((player, seat) => {
+                // A live camera fills the whole card; the name and money sit on the picture.
+                const cam = player.eliminated ? null : seat === game.me ? (myCameraOn ? <MyCameraTile/> : null)
+                  : !player.bot && cameras[player.name] ? <CameraTile stream={cameras[player.name]} name={player.name}/> : null
+                return <li key={seat} style={{'--player':COLORS[seat]}} className={[shownActive === seat && 'is-active', showBonus && bonus.seat === seat && 'has-bonus', cam && 'has-cam'].filter(Boolean).join(' ') || undefined}>
                 {showBonus && bonus.seat === seat && <span className="mp-bonus-float" aria-hidden="true">+{money(bonus.amount)}</span>}
-                {seat === game.me && myCameraOn && !player.eliminated && <div className="mp-player-cam"><MyCameraTile/></div>}
-                {!player.bot && seat !== game.me && cameras[player.name] && !player.eliminated && <div className="mp-player-cam"><CameraTile stream={cameras[player.name]} name={player.name}/></div>}
+                {cam && <div className="mp-player-cam">{cam}</div>}
                 <button className="mp-player-card" type="button" aria-expanded={playerMenu === seat}
                   disabled={player.eliminated || game.phase === 'finished' || game.me === null || game.players[game.me].eliminated}
                   onClick={() => setPlayerMenu(current => current === seat ? null : seat)}>
-                  <Face avatar={player.avatar} name={player.name} bot={player.bot} color={COLORS[seat]}/>
+                  {!cam && <Face avatar={player.avatar} name={player.name} bot={player.bot} color={COLORS[seat]}/>}
                   <strong>{player.name}{game.me === seat ? ' · ты' : ''}</strong>
                   {player.eliminated ? <span className="mp-player-out"><span aria-hidden="true">☠</span> {player.resigned ? 'Сдался' : 'Банкрот'}</span>
                     : <span className="mp-player-balance">{money(game.phase === 'finished' ? player.worth : player.cash)}</span>}
@@ -1175,7 +1178,7 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
                     : <button type="button" autoFocus disabled={busy || player.eliminated}
                       onClick={() => {setPlayerMenu(null); setPartner(seat)}}>Обмен</button>}
                 </div>}
-              </li>)}
+              </li>})}
             </ul>
             <div className="mp-camera"><CameraStrip/></div>
           </section>

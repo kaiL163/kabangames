@@ -39,7 +39,7 @@ export function MyCameraTile() {
   navigator.mediaDevices?.getUserMedia?.({video:true,audio:false}).then(media=>{
    if(stopped){media.getTracks().forEach(track=>track.stop());return}
    stream=media
-   if(ref.current)ref.current.srcObject=media
+   if(ref.current){ref.current.srcObject=media;ref.current.play?.().catch(()=>{})}
   }).catch(()=>setFailed(true))
   if(!navigator.mediaDevices?.getUserMedia)setFailed(true)
   return()=>{stopped=true;stream?.getTracks().forEach(track=>track.stop())}
