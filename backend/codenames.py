@@ -29,7 +29,7 @@ def alive(game):return [team for team in teams(game) if team not in game['elimin
 def migrate(game):
     game.setdefault('team_count',2);game.setdefault('theme','normal');game.setdefault('bonus',0)
     game.setdefault('time_limits',{team:game.get('seconds',0) for team in TEAMS})
-    game.setdefault('eliminated',[]);game.setdefault('clues',[]);game.setdefault('votes',{});game.setdefault('vote_lock',None)
+    game.setdefault('eliminated',[]);game.setdefault('clues',[]);game.setdefault('votes',{});game.setdefault('vote_lock',None);game.setdefault('expel_used',{})
     if game.get('timer_mode')!='turn':
         game.update(timer_mode='turn',bonus=0,time_limits={team:60 for team in TEAMS},clocks={team:60 for team in teams(game)},running_since=time.time() if game['phase'] in ('clue','guess') else None)
     if 'clocks' not in game:
@@ -37,7 +37,7 @@ def migrate(game):
         game['running_since']=time.time() if game['phase'] in ('clue','guess') else None
 
 def setup(room):
-    room['codenames']={'instance':secrets.token_hex(12),'phase':'setup','seats':{},'traitor':False,'seconds':0,'team_count':2,'theme':'normal','bonus':0,'timer_mode':'turn','time_limits':{team:60 for team in TEAMS},'clocks':{},'running_since':None,'eliminated':[],'cards':[],'turn_number':0,'history':[],'clue':None,'winner':None,'reason':'','deadline':None,'clues':[],'votes':{},'vote_lock':None}
+    room['codenames']={'instance':secrets.token_hex(12),'phase':'setup','seats':{},'traitor':False,'seconds':0,'team_count':2,'theme':'normal','bonus':0,'timer_mode':'turn','time_limits':{team:60 for team in TEAMS},'clocks':{},'running_since':None,'eliminated':[],'cards':[],'turn_number':0,'history':[],'clue':None,'winner':None,'reason':'','deadline':None,'clues':[],'votes':{},'vote_lock':None,'expel_used':{}}
 
 def clocks(game,now=None):
     now=time.time() if now is None else now
@@ -68,19 +68,37 @@ def next_turn(game,penalty=False):
     game['clocks'][game['turn']]=game['time_limits'][game['turn']] or None
     game.update(phase='penalty' if penalty else 'clue',clue=None,running_since=None if penalty else time.time(),deadline=None)
 
-def eliminate(game,reason):
-    team=game['turn'];settle(game)
+def eliminate(game,reason,team=None):
+    team=team or game['turn'];playing=team==game['turn'];settle(game)
     game['eliminated'].append(team)
     # Eliminated agents are neutralised and publicly opened, keeping remaining keys fair.
     for card in game['cards']:
         if card['color']==team:card['revealed']=True
     log(game,f'{NAMES[team]} выбыли: {reason}')
     if len(alive(game))==1:finish(game,alive(game)[0],f'{NAMES[alive(game)[0]]} — последняя команда в игре. {reason}')
-    else:next_turn(game)
+    elif playing:next_turn(game)
+    else:game['running_since']=time.time() if game['phase'] in ('clue','guess') else None
 
 def guessers(game,team,roster):
     """Agents (and a hidden traitor) of the team who are still in the room: they open words together."""
-    return [token for token,seat in seats(game,team) if seat['role']!='captain' and token in roster]
+    return [token for token,seat in seats(game,team) if seat['role'] in ('operative','traitor') and token in roster]
+
+def expel(room,token,game,seat,target_id):
+    """Traitor mode: the captain names the traitor once. A right call removes them, a wrong one loses the game."""
+    team=seat['team']
+    if not game['traitor'] or seat['role']!='captain':raise ValueError('Разоблачить предателя может капитан в режиме с предателями')
+    if game['expel_used'].get(team):raise ValueError('Капитан уже использовал разоблачение')
+    members=seats(game,team)
+    target=next((key for index,(key,other) in enumerate(members) if str(index)==target_id),None)
+    if target is None or game['seats'][target]['role'] not in ('operative','traitor'):raise ValueError('Выберите агента своей команды')
+    game['expel_used'][team]=True;name=game['seats'][target]['name']
+    if game['seats'][target]['role']=='traitor':
+        game['seats'][target]['role']='expelled';game['votes'].pop(target,None)
+        log(game,f'Капитан команды «{NAMES[team]}» разоблачил предателя: {name} выбывает из команды.')
+        if game['vote_lock']:game['vote_lock']=None
+        return
+    log(game,f'Капитан команды «{NAMES[team]}» обвинил {name}, но это не предатель.')
+    eliminate(game,'капитан ошибся с предателем.',team)
 
 def reveal(game,card):
     """Open a card and apply its consequences."""
@@ -188,6 +206,9 @@ def action(room,token,body):
         if game['phase']!='guess' or not(host or current and seat['role']=='captain'):raise ValueError('Нарушение подтверждает ведущий или капитан, давший шифр')
         log(game,'Шифр признан неверным. Следующая команда бесплатно открывает своё слово.')
         next_turn(game,penalty=True);return
+    if kind=='expel':
+        expel(room,token,game,seat,getattr(body,'target','') or '');return
+    if seat and seat['role']=='expelled':raise ValueError('Тебя разоблачили: ты больше не играешь за команду')
     if kind=='end_turn':
         if not current or seat['role']=='captain' or game['phase']!='guess':raise ValueError('Ход завершают угадывающие игроки текущей команды')
         log(game,'Команда завершила ход.');next_turn(game);return
@@ -214,7 +235,7 @@ def view(room,token):
         remaining=None if values.get(game.get('turn')) is None else max(0,math.ceil(values[game['turn']])),
         themes=[{'id':key,'title':theme['title'],'count':len(theme['words'])} for key,theme in THEMES.items()],
         me={'team':me['team'],'role':me['role'],'ready':me['ready']} if me else None,
-        teams={team:[{'id':str(index),'name':roster.get(key,seat['name']),'role':seat['role'] if phase=='finished' or seat['role']=='captain' else 'operative','ready':seat['ready'],'present':key in roster} for index,(key,seat) in enumerate(seats(game,team))] for team in teams(game)},
+        teams={team:[{'id':str(index),'name':roster.get(key,seat['name']),'role':seat['role'] if phase=='finished' or seat['role'] in ('captain','expelled') else 'operative','ready':seat['ready'],'present':key in roster} for index,(key,seat) in enumerate(seats(game,team))] for team in teams(game)},
         spectators=[name for key,name in roster.items() if key not in game['seats']],counts={team:remaining(game,team) for team in teams(game)},
         clues=game['clues'],guessers=len(guessers(game,game['turn'],roster)) if game.get('turn') else 0)
     ballots={}
@@ -222,6 +243,7 @@ def view(room,token):
         seat=game['seats'].get(key)
         if seat:ballots.setdefault(card_id,[]).append({'name':roster.get(key,seat['name']),'me':key==token})
     lock=game['vote_lock']
+    result['can_expel']=bool(me and game['traitor'] and me['role']=='captain' and phase in ('clue','guess','penalty') and me['team'] not in game['eliminated'] and not game['expel_used'].get(me['team']))
     result.update(votes=ballots,my_vote=game['votes'].get(token),
         vote_lock={'card':lock['card'],'ms':max(0,round((lock['at']-time.time())*1000))} if lock else None)
     result['cards']=[]

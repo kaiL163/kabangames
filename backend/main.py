@@ -404,7 +404,7 @@ async def state(body: Credentials, request: Request):
         room = get_room(body.code)
         is_host = authenticate(room, body.token)
         if (test := sandbox.active_room.get()) is not None:
-            try: sandbox.autoplay_boss(test, body.token)
+            try: sandbox.autoplay(test, body.token)
             except ValueError: pass
         state = room['state']
         if state is not None and not is_host:
@@ -659,7 +659,8 @@ async def manage_player(body: ManagePlayer):
 class CodenamesAction(Credentials):
     instance: str = Field(max_length=40)
     turn: int = Field(default=0, ge=0)
-    action: Literal['seat', 'ready', 'configure', 'start', 'reset', 'clue', 'guess', 'end_turn', 'invalid_clue']
+    action: Literal['seat', 'ready', 'configure', 'start', 'reset', 'clue', 'guess', 'end_turn', 'invalid_clue', 'expel']
+    target: str = Field(default='', max_length=4)
     team: Literal['red', 'blue', 'green', 'spectator'] = 'spectator'
     role: Literal['captain', 'operative'] = 'operative'
     traitor: bool = False

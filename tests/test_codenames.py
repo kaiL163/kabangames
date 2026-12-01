@@ -268,4 +268,56 @@ class CodenamesTests(unittest.TestCase):
         self.assertEqual(len(history),1);self.assertEqual(history[0]['team'],team)
         self.assertEqual([r['word'] for r in history[0]['results']],[own['word'],wrong['word']])
 
+    def test_captain_expels_traitor_or_loses(self):
+        room=self.started(True);g=room['codenames']
+        traitor=next(t for t,s in g['seats'].items() if s['role']=='traitor')
+        team=g['seats'][traitor]['team'];captain=next(t for t,s in cn.seats(g,team) if s['role']=='captain')
+        index=str([t for t,_ in cn.seats(g,team)].index(traitor))
+        self.assertTrue(cn.view(room,captain)['can_expel'])
+        agent=next(t for t,s in cn.seats(g,team) if s['role']=='operative')
+        with self.assertRaises(ValueError):cn.action(room,agent,request(g,'expel',target=index))
+        cn.action(room,captain,request(g,'expel',target=index))
+        self.assertEqual(g['seats'][traitor]['role'],'expelled');self.assertFalse(cn.view(room,captain)['can_expel'])
+        self.assertNotIn(traitor,cn.guessers(g,team,cn.people(room)))
+        self.assertIn('expelled',[p['role'] for p in cn.view(room,'b1')['teams'][team]])
+        with self.assertRaises(ValueError):cn.action(room,captain,request(g,'expel',target=index))
+        # The other captain accuses an honest agent: their team loses.
+        other=next(t for t in cn.teams(g) if t!=team)
+        honest=next(t for t,s in cn.seats(g,other) if s['role']=='operative')
+        other_captain=next(t for t,s in cn.seats(g,other) if s['role']=='captain')
+        cn.action(room,other_captain,request(g,'expel',target=str([t for t,_ in cn.seats(g,other)].index(honest))))
+        self.assertEqual(g['phase'],'finished');self.assertEqual(g['winner'],team)
+
+    def test_expel_unavailable_without_traitors(self):
+        room=self.started();g=room['codenames'];captain,_=self.current(room)
+        self.assertFalse(cn.view(room,captain)['can_expel'])
+        with self.assertRaises(ValueError):cn.action(room,captain,request(g,'expel',target='1'))
+
+    def test_wrong_expel_in_three_teams_keeps_the_game_going(self):
+        room=self.make_room(True,True);cn.action(room,'rc',request(room['codenames'],'start'));g=room['codenames']
+        idle=next(t for t in cn.teams(g) if t!=g['turn']);turn=g['turn'];number=g['turn_number']
+        honest=next(t for t,s in cn.seats(g,idle) if s['role']=='operative')
+        captain=next(t for t,s in cn.seats(g,idle) if s['role']=='captain')
+        cn.action(room,captain,request(g,'expel',target=str([t for t,_ in cn.seats(g,idle)].index(honest))))
+        self.assertIn(idle,g['eliminated']);self.assertNotEqual(g['phase'],'finished')
+        self.assertEqual((g['turn'],g['turn_number']),(turn,number));self.assertIsNotNone(g['running_since'])
+
+    def test_sandbox_bots_play_codenames_on_their_own(self):
+        from backend import sandbox, main
+        room=main.new_room('host','Admin','codenames')
+        session=sandbox.create(1,'codenames',5,room)
+        try:
+            sandbox.step(session,'host',None);g=room['codenames']
+            cn.action(room,'host',request(g,'start'))
+            clock=[time.time()]
+            with patch('backend.codenames.time.time',lambda:clock[0]),patch('backend.sandbox.time.time',lambda:clock[0]):
+                self.assertEqual(sandbox.autoplay(session,'host'),1)
+                self.assertEqual(sandbox.autoplay(session,'host'),0)  # paced: waits before the next move
+                for _ in range(800):
+                    clock[0]+=3;sandbox.autoplay(session,'host')
+                    if g['phase']=='finished':break
+            self.assertEqual(g['phase'],'finished')
+        finally:
+            sandbox.sessions.pop(session.id,None)
+
 if __name__=='__main__':unittest.main()

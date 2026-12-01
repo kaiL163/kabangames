@@ -30,3 +30,7 @@
 .cn-clue-history li.is-red{background:#f3d9d3;color:#9b3a2c}.cn-clue-history li.is-blue{background:#d9e4f2;color:#2f5a95}.cn-clue-history li.is-green{background:#d8ecdd;color:#2f7246}
 .cn-clue-history li.is-assassin{background:#191a24;color:#fff}
 @media(prefers-reduced-motion:reduce){.cn-lock:before{animation-duration:1ms}}
+
+.cn-my-role .cn-expel{border-color:#c94a3a;color:#a33a2c}
+.cn-expel-list{display:grid;gap:8px;margin:16px 0}
+.cn-expel-list button{display:flex;justify-content:flex-start}

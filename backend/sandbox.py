@@ -1,6 +1,8 @@
 """Private test rooms and scripted actions for simulated participants."""
 from contextvars import ContextVar
 from dataclasses import dataclass
+import random
+import re
 import secrets
 import time
 from types import SimpleNamespace
@@ -204,24 +206,52 @@ def step_spy(room, game, bots):
     return 0
 
 
-def autoplay_boss(session, viewer):
-    """Bots in a «Босс» test room act on their own, one move every second or two."""
+def autoplay(session, viewer):
+    """Bots in «Босс» and Codenames test rooms act on their own, one move every second or two."""
     room = session.room
-    game = room.get('tabletop')
-    if not game or game['kind'] != 'boss':
-        return 0
     bots = [token for token, player in room['players'].items() if player.get('bot') and token != viewer]
-    return boss_bots.step(room, bots, paced=True)
+    game = room.get('tabletop')
+    if game and game['kind'] == 'boss':
+        return boss_bots.step(room, bots, paced=True)
+    if room.get('codenames') and room['codenames']['phase'] != 'setup':
+        return step_codenames(room, bots, paced=True)
+    return 0
 
 
-def step_codenames(room, bots):
+CODENAMES_PACE = (1.4, 2.6)
+CODENAMES_CLUES = ('Ассоциация', 'Подсказка', 'Связь', 'Намёк', 'Образ', 'Догадка')
+
+
+def bot_pick(game, team, rng):
+    """A test bot is a decent player: usually its own word, sometimes a miss, rarely the assassin."""
+    closed = [card for card in game['cards'] if not card['revealed']]
+    own = [card for card in closed if card['color'] == team]
+    safe = [card for card in closed if card['color'] not in (team, 'assassin')]
+    roll = rng.random()
+    if own and (roll < .78 or not safe):
+        return rng.choice(own)
+    if safe and roll < .98:
+        return rng.choice(safe)
+    return rng.choice(closed)
+
+
+def step_codenames(room, bots, paced=False):
     game = room['codenames']
     codenames.tick(game)
+    rng = random.Random()
+    now = time.time()
+    if paced and now < game.get('bot_next', 0):
+        return 0
 
     def act(token, action, **fields):
         codenames.action(room, token, SimpleNamespace(
             action=action, instance=game['instance'], turn=game['turn_number'], **fields,
         ))
+
+    def rest(count):
+        if paced and count:
+            game['bot_next'] = time.time() + rng.uniform(*CODENAMES_PACE)
+        return count
 
     if game['phase'] == 'setup':
         changes = 0
@@ -237,30 +267,42 @@ def step_codenames(room, bots):
     if game['phase'] == 'finished':
         return 0
     team = game['turn']
-    role = 'operative' if game['phase'] == 'guess' else 'captain'
-    candidate = next((token for token, seat in codenames.seats(game, team)
-                      if token in bots and (seat['role'] == 'captain') == (role == 'captain')), None)
-    if candidate is None:
-        return 0
+    members = codenames.seats(game, team)
+    captain = next((token for token, seat in members if seat['role'] == 'captain' and token in bots), None)
     if game['phase'] == 'clue':
-        act(candidate, 'clue', text='Ассоциация — 1')
-    elif game['phase'] == 'penalty':
-        card = next(card for card in game['cards'] if card['color'] == team and not card['revealed'])
-        act(candidate, 'guess', card_id=card['id'])
-    else:
-        # Agents choose together: bots back the word people already picked, otherwise the first closed one.
-        if game['vote_lock']:
+        if not captain:
             return 0
-        votes = list(game['votes'].values())
-        card_id = max(set(votes), key=votes.count) if votes else next(card['id'] for card in game['cards'] if not card['revealed'])
-        voters = [token for token in codenames.guessers(game, team, party.people(room))
-                  if token in bots and game['votes'].get(token) != card_id]
-        for token in voters:
-            if game['phase'] != 'guess' or game['turn'] != team:
-                break
-            act(token, 'guess', card_id=card_id)
-        return len(voters)
-    return 1
+        size = min(rng.choice((1, 2, 2, 3)), codenames.remaining(game, team))
+        act(captain, 'clue', text=f'{rng.choice(CODENAMES_CLUES)} — {size}')
+        return rest(1)
+    if game['phase'] == 'penalty':
+        if not captain:
+            return 0
+        card = next(card for card in game['cards'] if card['color'] == team and not card['revealed'])
+        act(captain, 'guess', card_id=card['id'])
+        return rest(1)
+    if game['vote_lock']:
+        return 0
+    agents = [token for token in codenames.guessers(game, team, party.people(room)) if token in bots]
+    if not agents:
+        return 0
+    clue = game['clue'] or {}
+    # «Шифр — 2» means two words; without a number bots stop after two finds.
+    number = re.search(r'(\d+)\s*$', clue.get('text', ''))
+    if clue.get('found', 0) >= max(1, int(number.group(1)) if number else 2):
+        act(agents[0], 'end_turn')
+        return rest(1)
+    votes = list(game['votes'].values())
+    # Bots back the word people already picked; otherwise they agree on their own choice.
+    card_id = max(set(votes), key=votes.count) if votes else bot_pick(game, team, rng)['id']
+    voters = [token for token in agents if game['votes'].get(token) != card_id]
+    count = 0
+    for token in voters[:1] if paced else voters:
+        if game['phase'] != 'guess' or game['turn'] != team:
+            break
+        act(token, 'guess', card_id=card_id)
+        count += 1
+    return rest(count)
 
 
 def step_tabletop(room, bots):
