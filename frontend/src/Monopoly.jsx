@@ -795,6 +795,8 @@ function TileCard({game, selected, anchor, close, action, busy}) {
   const owner = asset ? game.players[asset.owner] : null
   const inGroup = tile.group ? groupTiles(game, tile.group) : []
   const ownedInGroup = asset ? inGroup.filter(tileId => game.assets[tileId]?.owner === asset.owner).length : 0
+  // Classic rules build evenly across a colour group.
+  const ahead = game.settings?.rules !== 'fast' && asset && asset.level > Math.min(...inGroup.map(tileId => game.assets[tileId]?.level ?? 0))
   const special = tile.special
   const current = !asset ? -1 : special ? ownedInGroup - 1 : asset.level ? asset.level + 1 : ownedInGroup === inGroup.length ? 1 : 0
   const rows = !tile.rent ? []
@@ -838,6 +840,7 @@ function TileCard({game, selected, anchor, close, action, busy}) {
       </div> : mine && <p className="mp-action-hint">{asset.mortgage ? 'Выкупить можно в свой ход, если хватает денег.'
         : special ? 'Этот объект не улучшается.' : asset.level >= 5 ? 'Построено по максимуму.'
         : ownedInGroup < inGroup.length ? 'Собери всю группу, чтобы строить филиалы.'
+        : ahead ? 'Строим равномерно: сначала поставь филиал на другие улицы этой группы.'
         : game.active === game.me ? 'В этой группе уже строили на этом ходу — один филиал за ход.'
         : 'Строить, закладывать и выкупать можно в свой ход.'}</p>}
     </div> : <div className="mp-tile-card-body"><p>{tile.description ?? KIND_TEXT[tile.kind]}</p></div>}
@@ -959,7 +962,8 @@ function RulesSheet({game}) {
           <b>{money(value)}</b><i/><small className={index === RENT_STEPS.length - 1 ? 'mp-top-star' : undefined}>{label}</small>
         </div>)}
       </div>
-      <p>Пример — улица за 1,800k. Собери <b>всю группу одного цвета</b>: аренда ×2 и можно строить до 5 филиалов ★ — <b>по одному за ход</b> в каждой группе.</p>
+      <p>Пример — улица за 1,800k. Собери <b>всю группу одного цвета</b>: аренда ×2 и можно строить до 5 филиалов ★ — <b>по одному за ход</b> в каждой группе.
+        {game.settings?.rules !== 'fast' && <> Строй <b>равномерно</b>: второй филиал — только когда на каждой улице группы стоит по одному.</>}</p>
     </RuleCard>
 
     <RuleCard icon="🚉" title="Вокзалы">

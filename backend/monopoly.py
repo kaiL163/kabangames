@@ -560,9 +560,15 @@ def allowed(game, seat):
         group = group_tiles(spec['group'])
         return (assets[tile]['level'] < MAX_LEVEL and not spec.get('special') and player['cash'] >= spec['upgrade']
                 and owns_group(game, seat, spec['group']) and not any(assets[t].get('mortgage') for t in group)
-                and built.get(spec['group']) != game['turn'])  # one branch per group in a turn
+                and built.get(spec['group']) != game['turn']  # one branch per group in a turn
+                and (not even or assets[tile]['level'] == min(levels(spec['group']))))
+    # Classic rules build and sell evenly: no street of a group gets ahead of the others by more than one branch.
+    even = game['settings'].get('rules') != 'fast'
+    def levels(group):
+        return [assets[t]['level'] for t in group_tiles(group) if t in assets]
     upgrade = [tile for tile in owned if buildable(tile)]
-    sell = [tile for tile in owned if assets[tile]['level'] > 0]  # branches go back to the bank one by one
+    sell = [tile for tile in owned if assets[tile]['level'] > 0  # branches go back to the bank one by one
+            and (not even or assets[tile]['level'] == max(levels(PROPERTIES[tile]['group'])))]
     mortgage = [tile for tile in owned if not assets[tile].get('mortgage')
                 and not any(assets[t]['level'] for t in group_tiles(PROPERTIES[tile]['group']) if t in assets)]
     redeem = [tile for tile in owned if assets[tile].get('mortgage') and player['cash'] >= redeem_price(tile)]

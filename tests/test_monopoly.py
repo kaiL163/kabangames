@@ -300,6 +300,17 @@ class MonopolyRulesTests(unittest.TestCase):
         self.assertEqual((self.game['assets']['18']['level'], self.game['players'][0]['cash']), (0, cash + 500))
         self.assertNotIn('16', city.allowed(self.game, 0)['mortgage'])
 
+    def test_classic_builds_and_sells_evenly_fast_does_not(self):
+        group = [t for t, spec in city.PROPERTIES.items() if spec['group'] == city.BOARD[16]['group']]
+        self.game['assets'] = {t: {'owner': 0, 'level': 0} for t in group}
+        self.game['assets'][group[0]]['level'] = 1
+        city.phase(self.game, 'roll', 105)
+        legal = city.allowed(self.game, 0)
+        self.assertEqual(sorted(legal['upgrade']), sorted(group[1:]))
+        self.assertEqual(legal['sell'], [group[0]])
+        self.game['settings']['rules'] = 'fast'
+        self.assertEqual(sorted(city.allowed(self.game, 0)['upgrade']), sorted(group))
+
     def test_mortgage_pays_half_blocks_rent_and_expires(self):
         self.game['assets'] = {'3': {'owner': 1, 'level': 0}}
         self.game['active'] = 1
