@@ -1171,12 +1171,13 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
                     : player.away ? 'Отошёл · играет бот' : online[player.name] === false ? 'Не в сети' : ''].filter(Boolean).join(' · ')}</small>
                 </button>
                 {playerMenu === seat && <div className="mp-player-menu" role="group" aria-label={`Действия · ${player.name}`}>
-                  <strong>{player.name}</strong>
+                  <div className="mp-player-menu-head"><i aria-hidden="true"/><strong>{player.name}</strong>
+                    <button type="button" className="mp-player-menu-close" aria-label="Закрыть" onClick={() => setPlayerMenu(null)}>×</button></div>
                   {seat === game.me
-                    ? <button type="button" autoFocus disabled={!game.legal.surrender || busy}
+                    ? <button type="button" className="mp-player-menu-action is-danger" autoFocus disabled={!game.legal.surrender || busy}
                       onClick={() => {setPlayerMenu(null); setConfirmSurrender(true)}}>Сдаться</button>
-                    : <button type="button" autoFocus disabled={busy || player.eliminated}
-                      onClick={() => {setPlayerMenu(null); setPartner(seat)}}>Обмен</button>}
+                    : <button type="button" className="mp-player-menu-action" autoFocus disabled={busy || player.eliminated}
+                      onClick={() => {setPlayerMenu(null); setPartner(seat)}}><span aria-hidden="true">🤝</span>Предложить обмен</button>}
                 </div>}
               </li>})}
             </ul>
