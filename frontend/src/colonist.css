@@ -216,3 +216,40 @@
 @media(max-width:350px){
   .isle-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+.isle-muted{color:var(--isle-muted,#526761);font-size:12px;line-height:1.5;margin:6px 0 0}
+.isle-trade h3{font-size:15px;margin:16px 0 8px}
+.isle-offers{display:grid;gap:10px;margin-bottom:6px}
+.isle-trade .isle-offer{display:grid;gap:8px;padding:12px 14px;margin:0;border-radius:12px;background:#f1ecd7;border:1px solid #ddd3b0;animation:isle-offer-in .35s ease-out both}
+.isle-trade .isle-offer.is-mine{background:#e7efd9;border-color:#c5d4ad}
+.isle-trade .isle-offer p{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0;color:inherit}
+.isle-offer .isle-tag{display:inline-block;padding:2px 8px;font-size:11px}
+.isle-offer-swap{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;font-size:18px}
+.isle-offer-swap span{display:grid;gap:2px;padding:8px 10px;background:#fffdf4;border-radius:9px}
+.isle-offer-swap small{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--isle-muted)}
+.isle-offer-swap i{font-style:normal;font-size:20px;color:#7b8b61}
+.isle-trade-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.isle-stepper{display:grid;gap:6px;margin:0;padding:10px;border:1px solid var(--isle-line);border-radius:12px;min-width:0}
+.isle-stepper legend{padding:0 6px;font-size:12px;font-weight:800}
+.isle-stepper>div{display:grid;grid-template-columns:34px 1fr 30px 24px 30px;align-items:center;gap:6px;padding:4px 6px;border-radius:9px;font-size:13px}
+.isle-stepper>div.is-on{background:#f0ead2}
+.isle-stepper .isle-resource-art{width:34px;height:22px;border-radius:5px;background:var(--resource-art)}
+.isle-stepper span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.isle-stepper small{color:var(--isle-muted)}
+.isle-stepper button{width:30px;height:30px;border:1px solid #c6cfb5;border-radius:8px;background:#fffdf4;color:inherit;font:inherit;font-weight:800;cursor:pointer}
+.isle-stepper button:disabled{opacity:.35;cursor:default}
+.isle-stepper b{text-align:center;font-variant-numeric:tabular-nums}
+.isle-trade-send{margin-top:12px;align-items:flex-end}
+.isle-trade-send label{display:grid;gap:4px;font-size:12px}
+.isle-trade-send select{min-height:40px;border:1px solid #c6cfb5;border-radius:8px;background:#fffdf4;color:inherit;padding:5px 8px;font:inherit}
+.isle-bank{margin-top:14px;padding-top:4px;border-top:1px solid var(--isle-line)}
+.isle-clock{margin-left:auto;padding:6px 10px;border-radius:9px;background:#e4ebd2;color:#2f4a3c;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.isle-clock.is-urgent{background:#f6d9cc;color:#9b3d27;animation:isle-tick 1s ease-in-out infinite}
+.isle-lobby-clock{display:grid;gap:4px;margin:6px 0 12px}
+.isle-lobby-clock label{display:grid;gap:4px;font-size:12px;font-weight:700}
+.isle-lobby-clock select{min-height:40px;max-width:260px;border:1px solid #c6cfb5;border-radius:8px;background:#fffdf4;color:inherit;padding:5px 8px;font:inherit}
+.isle-lobby-clock small{font-size:12px;color:var(--isle-muted)}
+.isle-seats li.is-free{opacity:.6;font-style:italic}
+.isle-action.has-offer{animation:isle-tick 1.2s ease-in-out infinite}
+@keyframes isle-offer-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes isle-tick{50%{opacity:.6}}
+@media(max-width:640px){.isle-trade-grid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.isle-trade .isle-offer,.isle-clock.is-urgent,.isle-action.has-offer{animation:none}}

@@ -14,7 +14,8 @@ class IslandRulesTests(unittest.TestCase):
         room = {'host': 'creator', 'host_name': 'Ведущий', 'players': {'guest': {'name': 'Друг'}}}
         island.setup(room)
         room['colonist']['bots'] = 1
-        island.start(room)
+        with patch.object(island.random, 'shuffle', lambda items: None):
+            island.start(room)
         return room
 
     def test_initial_placements_and_json_round_trip(self):
@@ -65,12 +66,68 @@ class IslandRulesTests(unittest.TestCase):
         self.assertEqual(hand['ore'], 1)
         self.assertEqual(game['bank']['wood'], 19)
         other = game['players'][1]['hand']
-        island.transfer(game['bank'], other, {'brick': 1})
-        island.move(game, 0, {'action': 'offer', 'give': 'ore', 'take': 'brick'})
-        island.move(game, 1, {'action': 'accept', 'offer_id': game['offer']['id']})
-        self.assertEqual(hand['brick'], 1)
+        island.transfer(game['bank'], other, {'brick': 2})
+        island.move(game, 0, {'action': 'offer', 'give_items': {'ore': 1}, 'take_items': {'brick': 2}})
+        offer = game['offers'][0]
+        island.move(game, 1, {'action': 'accept', 'offer_id': offer['id']})
+        self.assertEqual(offer['accepted'], [1])
+        self.assertEqual(hand['brick'], 0)
+        island.move(game, 0, {'action': 'confirm', 'offer_id': offer['id'], 'partner': 1})
+        self.assertEqual(hand['brick'], 2)
         self.assertEqual(other['ore'], 1)
-        self.assertIsNone(game['offer'])
+        self.assertEqual(game['offers'], [])
+        self.assertIn('Обмен', game['log'][-1])
+
+    def test_counter_offer_to_active_player_and_privacy(self):
+        room = self.started()
+        game = room['colonist']
+        game['phase'] = 'action'
+        island.transfer(game['bank'], game['players'][1]['hand'], {'wool': 2})
+        island.transfer(game['bank'], game['players'][0]['hand'], {'grain': 1})
+        island.move(game, 1, {'action': 'offer', 'give_items': {'wool': 2}, 'take_items': {'grain': 1}, 'to': 2})
+        offer = game['offers'][0]
+        self.assertEqual(offer['to'], 0)
+        self.assertEqual(island.view(room, 'creator')['offers'][0]['id'], offer['id'])
+        with self.assertRaises(ValueError):
+            island.move(game, 2, {'action': 'accept', 'offer_id': offer['id']})
+        island.move(game, 0, {'action': 'accept', 'offer_id': offer['id']})
+        self.assertEqual(game['players'][0]['hand']['wool'], 2)
+        self.assertEqual(game['offers'], [])
+
+    def test_production_log_and_private_steal(self):
+        room = self.started()
+        game = room['colonist']
+        while game['phase'].startswith('setup'):
+            island.bot_step(game, {0, 1, 2})
+        game['players'][1]['hand'] = dict.fromkeys(island.RESOURCES, 0) | {'ore': 1}
+        tile = next(i for i in range(19) if any(game['homes'].get(str(v), [None])[0] == 1 for v in island.TILES[i]['v']) and i != game['robber'])
+        game.update(phase='robber', resume='action')
+        island.move(game, 0, {'action': 'robber', 'target': tile})
+        if game['phase'] == 'steal':
+            island.move(game, 0, {'action': 'steal', 'target': 1})
+            self.assertIn('Украдено', island.view(room, 'creator')['log'][-1])
+            self.assertIn('Украдено', island.view(room, 'guest')['log'][-1])
+            self.assertNotIn('Украдено', ' '.join(island.view(room, 'someone')['log']))
+        with patch.object(island.random, 'randint', side_effect=[4, 4]):
+            game['phase'] = 'roll'
+            island.move(game, 0, {'action': 'roll'})
+        self.assertTrue(any(line.startswith('Выпало 8') for line in island.log_for(game, 0)))
+
+    def test_turn_clock_finishes_an_idle_turn(self):
+        room = self.started()
+        game = room['colonist']
+        game['turn_seconds'] = 60
+        while game['phase'].startswith('setup'):
+            island.bot_step(game, {0, 1, 2})
+        game['deadline'] = 0
+        for _ in range(6):
+            game['next_bot'] = 0
+            island.bot_step(game, {2}, paced=True)
+            if game['active'] != 0:
+                break
+        self.assertEqual(game['active'], 1)
+        self.assertIn('вышло время', ' '.join(game['log']))
+        self.assertGreater(game['deadline'], island.time.time() + 50)
 
     def test_full_bot_game_reaches_victory(self):
         rng_state = random.getstate()
@@ -103,7 +160,8 @@ class IslandRoomTests(unittest.IsolatedAsyncioTestCase):
                     await action('add_bot')
                 rejected = await client.post('/api/join', json={'code': credentials['code'], 'name': 'Гость'})
                 self.assertEqual(rejected.status_code, 409)
-                await action('start')
+                with patch.object(island.random, 'shuffle', lambda items: None):
+                    await action('start')
                 await action('home', target=(await view())['legal']['home'][0])
                 await action('road', target=(await view())['legal']['road'][0])
                 with patch.object(island.time, 'time', return_value=10**12):

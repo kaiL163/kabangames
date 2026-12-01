@@ -232,35 +232,106 @@ function Discard({game, action, busy, error}) {
   </CaseDialog>
 }
 
-function Trade({game, action, busy, myTurn}) {
-  const [give, setGive] = useState('wood')
-  const [take, setTake] = useState('brick')
-  const [giveCount, setGiveCount] = useState(1)
-  const [takeCount, setTakeCount] = useState(1)
-  const offer = game.offer
-  const describe = items => Object.entries(items).map(([r, n]) => `${RESOURCE[r][1]} ${n} · ${RESOURCE[r][0]}`).join(', ')
-  return <section className="isle-panel isle-trade">
-    <h2>Обмен</h2>
-    {offer && <div className="isle-offer"><p><strong>{game.players[offer.from].name}</strong> отдаёт {describe(offer.give)} за {describe(offer.take)}.</p>
-      <div className="isle-buttons">{myTurn
-        ? <button className="isle-button" disabled={busy} onClick={() => action({action:'cancel'})}>Снять предложение</button>
-        : !offer.declined.includes(game.me) && <>
-          <button className="isle-button" disabled={busy || !Object.entries(offer.take).every(([r, n]) => game.hand[r] >= n)} onClick={() => action({action:'accept', offer_id:offer.id})}>Принять</button>
-          <button className="isle-button" disabled={busy} onClick={() => action({action:'decline', offer_id:offer.id})}>Отклонить</button>
-        </>}</div>
-    </div>}
-    {myTurn && <><div className="isle-fields">
-      <ResourceSelect label="Отдаю" value={give} onChange={setGive}/>
-      <ResourceSelect label="Получаю" value={take} onChange={setTake}/>
-      <label>Отдаю карт<input type="number" min="1" max="19" value={giveCount} onChange={event => setGiveCount(event.target.value)}/></label>
-      <label>Прошу карт<input type="number" min="1" max="19" value={takeCount} onChange={event => setTakeCount(event.target.value)}/></label>
+const EMPTY = {wood:0, brick:0, wool:0, grain:0, ore:0}
+const describe = items => Object.entries(items).filter(([, n]) => n).map(([r, n]) => `${RESOURCE[r][1]}×${n}`).join(' ')
+const nameOf = (game, seat) => seat === game.me ? 'ты' : game.players[seat]?.name
+
+function Stepper({title, values, setValues, limit}) {
+  return <fieldset className="isle-stepper"><legend>{title}</legend>{resources.map(r => {
+    const max = limit ? limit[r] : 19
+    return <div key={r} className={values[r] ? 'is-on' : undefined} style={{'--resource-art':TERRAIN_COLORS[r]}}>
+      <ResourceArt kind={r}/><span>{RESOURCE[r][0]}{limit && <small> · есть {limit[r]}</small>}</span>
+      <button type="button" aria-label={`Меньше: ${RESOURCE[r][0]}`} disabled={!values[r]} onClick={() => setValues({...values, [r]:values[r]-1})}>−</button>
+      <b aria-live="polite">{values[r]}</b>
+      <button type="button" aria-label={`Больше: ${RESOURCE[r][0]}`} disabled={values[r] >= max} onClick={() => setValues({...values, [r]:values[r]+1})}>+</button>
     </div>
-    <div className="isle-buttons">
-      <button className="isle-button" disabled={busy || give === take || game.hand[give] < game.rates[give] || !game.bank[take]} onClick={() => action({action:'bank', give, take})}>Банк · {game.rates[give]}:1</button>
-      <button className="isle-button" disabled={busy || give === take || !Number.isInteger(+giveCount) || !Number.isInteger(+takeCount) || +giveCount < 1 || +giveCount > game.hand[give] || +takeCount < 1 || +takeCount > 19}
-        onClick={() => action({action:'offer', give, take, give_count:+giveCount, take_count:+takeCount})}>Предложить игрокам</button>
-    </div></>}
+  })}</fieldset>
+}
+
+function OfferCard({game, offer, action, busy}) {
+  const mine = offer.from === game.me
+  const forMe = !mine && (offer.to === null || offer.to === game.me)
+  const agreed = offer.accepted.includes(game.me), refused = offer.declined.includes(game.me)
+  const affordable = Object.entries(offer.take).every(([r, n]) => game.hand[r] >= n)
+  const myTurn = game.active === game.me
+  return <article className={`isle-offer${mine ? ' is-mine' : ''}`}>
+    <p><strong>{mine ? 'Твоё предложение' : `${game.players[offer.from].name} предлагает`}</strong>
+      {offer.to !== null && <span className="isle-tag">{mine ? `для: ${game.players[offer.to].name}` : 'лично тебе'}</span>}</p>
+    <div className="isle-offer-swap"><span><small>{mine ? 'Отдаёшь' : 'Ты получишь'}</small>{describe(offer.give)}</span><i aria-hidden="true">⇄</i>
+      <span><small>{mine ? 'Получаешь' : 'Ты отдашь'}</small>{describe(offer.take)}</span></div>
+    {mine ? <>
+      {offer.accepted.length > 0 && <div className="isle-buttons">{offer.accepted.map(seat => myTurn
+        ? <button key={seat} className="isle-button is-primary" disabled={busy} onClick={() => action({action:'confirm', offer_id:offer.id, partner:seat})}>Обменяться · {game.players[seat].name}</button>
+        : <span key={seat} className="isle-tag">{game.players[seat].name} согласен</span>)}</div>}
+      <p className="isle-muted">{offer.accepted.length ? (myTurn ? 'Выбери, с кем меняться.' : '') : 'Ждём ответа.'}
+        {offer.declined.length > 0 && ` Отказались: ${offer.declined.map(seat => game.players[seat].name).join(', ')}.`}</p>
+      <div className="isle-buttons"><button className="isle-button" disabled={busy} onClick={() => action({action:'cancel', offer_id:offer.id})}>Снять предложение</button></div>
+    </> : forMe && <div className="isle-buttons">
+      {agreed ? <span className="isle-muted">Ты согласился. {game.players[offer.from].name} выбирает, с кем меняться.</span>
+        : refused ? <span className="isle-muted">Ты отказался.</span>
+        : <><button className="isle-button is-primary" disabled={busy || !affordable} onClick={() => action({action:'accept', offer_id:offer.id})}>{offer.from === game.active && !myTurn ? 'Согласиться' : 'Принять'}</button>
+          <button className="isle-button" disabled={busy} onClick={() => action({action:'decline', offer_id:offer.id})}>Отказаться</button>
+          {!affordable && <span className="isle-muted">Не хватает ресурсов.</span>}</>}
+    </div>}
+  </article>
+}
+
+function Trade({game, action, busy, myTurn}) {
+  const [give, setGive] = useState(EMPTY)
+  const [take, setTake] = useState(EMPTY)
+  const [to, setTo] = useState('all')
+  const [bankGive, setBankGive] = useState(() => resources.find(r => game.hand[r] >= game.rates[r]) || 'wood')
+  const [bankTake, setBankTake] = useState('ore')
+  const offers = game.offers || []
+  const overlap = resources.some(r => give[r] && take[r])
+  const ready = resources.some(r => give[r]) && resources.some(r => take[r]) && !overlap && resources.every(r => give[r] <= game.hand[r])
+  const others = game.players.map((p, i) => i).filter(i => i !== game.me)
+  async function propose() {
+    const pick = values => Object.fromEntries(Object.entries(values).filter(([, n]) => n))
+    if (await action({action:'offer', give_items:pick(give), take_items:pick(take), to:myTurn ? (to === 'all' ? null : +to) : game.active}, false)) {
+      setGive(EMPTY);setTake(EMPTY)
+    }
+  }
+  return <section className="isle-panel isle-trade">
+    {offers.length > 0 && <div className="isle-offers">{offers.map(offer => <OfferCard key={offer.id} game={game} offer={offer} action={action} busy={busy}/>)}</div>}
+    <h3>{myTurn ? 'Новое предложение' : `Предложить обмен · ${game.players[game.active].name}`}</h3>
+    <div className="isle-trade-grid">
+      <Stepper title="Отдаю" values={give} setValues={setGive} limit={game.hand}/>
+      <Stepper title="Хочу получить" values={take} setValues={setTake}/>
+    </div>
+    {overlap && <p className="isle-muted">Один и тот же ресурс не может быть в обеих частях.</p>}
+    <div className="isle-buttons isle-trade-send">
+      {myTurn ? <label>Кому<select value={to} onChange={event => setTo(event.target.value)}>
+        <option value="all">Всем игрокам</option>
+        {others.map(i => <option key={i} value={i}>{game.players[i].name}{game.players[i].bot ? ' · бот' : ''}</option>)}
+      </select></label> : <p className="isle-muted">Сейчас ходит {game.players[game.active].name}: предложение увидит только он.</p>}
+      <button className="isle-button is-primary" disabled={busy || !ready} onClick={propose}>Предложить</button>
+    </div>
+    {myTurn && <div className="isle-bank">
+      <h3>Банк и порты</h3>
+      <div className="isle-fields">
+        <label>Отдаю<select value={bankGive} onChange={event => setBankGive(event.target.value)}>
+          {resources.map(r => <option key={r} value={r}>{RESOURCE[r][1]} {RESOURCE[r][0]} · {game.rates[r]}:1 · есть {game.hand[r]}</option>)}
+        </select></label>
+        <ResourceSelect label="Получаю 1" value={bankTake} onChange={setBankTake}/>
+      </div>
+      <div className="isle-buttons"><button className="isle-button" disabled={busy || bankGive === bankTake || game.hand[bankGive] < game.rates[bankGive] || !game.bank[bankTake]}
+        onClick={() => action({action:'bank', give:bankGive, take:bankTake}, false)}>Обменять {game.rates[bankGive]}:1</button></div>
+    </div>}
   </section>
+}
+
+function Clock({remaining}) {
+  const [left, setLeft] = useState(remaining)
+  useEffect(() => {
+    if (remaining == null) return
+    const end = Date.now()+remaining*1000
+    setLeft(remaining)
+    const timer = setInterval(() => setLeft(Math.max(0, Math.ceil((end-Date.now())/1000))), 250)
+    return () => clearInterval(timer)
+  }, [remaining])
+  if (remaining == null) return null
+  return <span className={`isle-clock${left <= 15 ? ' is-urgent' : ''}`} aria-label={`Осталось ${left} секунд`}>◷ {Math.floor(left/60)}:{String(left%60).padStart(2, '0')}</span>
 }
 
 function Development({game, action, busy, myTurn}) {
@@ -283,22 +354,28 @@ function Development({game, action, busy, myTurn}) {
 }
 
 function IslandLobby({game, room, data, act, onReady, onManage, busy}) {
-  const humans = [{name:data.host_name, host:true}, ...data.players]
+  const humans = [{name:data.host_name, host:true, connected:true}, ...data.players]
   const count = humans.length+game.bots
+  const clock = seconds => seconds ? `${seconds >= 60 && seconds % 60 === 0 ? `${seconds/60} мин` : `${seconds} сек`} на ход` : 'Без таймера'
   return <div className="isle-lobby">
     <section className="isle-lobby-art"><img src="/images/colonist-boar.webp" alt="Кабан строит поселение на острове"/>
-      <div><h2>Соберите экспедицию</h2><p>3–4 участника. Позови друзей по коду комнаты или добавь ботов.</p></div>
+      <div><h2>Соберите экспедицию</h2><p>2–4 участника. Позови друзей по коду комнаты <b>{room.code}</b> или добавь ботов. Очерёдность ходов решит жребий.</p></div>
     </section>
     <section className="isle-panel">
       <h2>Участники · {count} / 4</h2>
       <ul className="isle-seats">{humans.map((player, i) => <li key={player.id ?? 'host'}>
-        <PlayerName name={player.name}/><span>{player.host ? 'Ведущий' : player.ready ? 'Готов' : 'Ждём'}</span>
+        <PlayerName name={player.name}/><span>{player.host ? 'Ведущий' : player.connected === false ? 'Не в сети' : player.ready ? 'Готов ✓' : 'Ждём'}</span>
         {room.host && i > 0 && <button className="isle-button" disabled={busy} onClick={() => onManage(player, 'kick')}>Исключить</button>}
       </li>)}{Array.from({length:game.bots}, (_, i) => <li key={`bot${i}`}><strong>Бот {i+1}</strong><span>Готов</span></li>)}</ul>
+      {Array.from({length:Math.max(0, 4-count)}, (_, i) => <li key={`free${i}`} className="is-free"><span>Свободное место</span><span>по коду {room.code}</span></li>)}
+      <div className="isle-lobby-clock">{room.host ? <label>Время на ход<select value={game.turn_seconds} disabled={busy} onChange={event => act({action:'configure', seconds:+event.target.value})}>
+        {game.turn_choices.map(n => <option key={n} value={n}>{clock(n)}</option>)}
+      </select></label> : <span>Таймер: {clock(game.turn_seconds)}</span>}
+        <small>Если время выйдет, обязательные шаги сделаются сами и ход перейдёт дальше.</small></div>
       <div className="isle-buttons">{room.host ? <>
         <button className="isle-button" disabled={busy || count >= 4} onClick={() => act({action:'add_bot'})}>Добавить бота</button>
         <button className="isle-button" disabled={busy || !game.bots} onClick={() => act({action:'remove_bot'})}>Убрать бота</button>
-        <button className="isle-button is-primary" disabled={busy || count < 3 || data.players.some(p => !p.ready)} onClick={() => act({action:'start'})}>Начать партию</button>
+        <button className="isle-button is-primary" disabled={busy || count < 2 || data.players.some(p => !p.ready)} onClick={() => act({action:'start'})}>{count < 2 ? 'Нужен ещё участник' : data.players.some(p => !p.ready) ? 'Ждём готовности' : 'Начать партию'}</button>
       </> : <button className="isle-button is-primary" disabled={busy} onClick={onReady}>{data.me_ready ? 'Готов ✓' : 'Я готов'}</button>}</div>
     </section>
   </div>
@@ -350,9 +427,11 @@ function IslandActions({game, mode, building, canTrade, myTurn, busy, act, onBui
       disabled: busy || !building || !legal, reason, run: buying ? () => act({action:'buy'}) : () => onBuild(kind)}
   })
   const rolling = game.phase === 'roll'
+  const waiting = (game.offers || []).filter(o => o.from !== game.me && !o.accepted.includes(game.me) && !o.declined.includes(game.me)).length
+    + (myTurn ? (game.offers || []).filter(o => o.from === game.me && o.accepted.length).length : 0)
   const actions = [...costActions, {
-    kind:'trade', label:game.offer && !myTurn ? 'Предложение обмена' : 'Обмен', alert:Boolean(game.offer && !myTurn),
-    disabled:!canTrade, reason:canTrade ? null : 'Обмен доступен после броска или по предложению другого игрока.', run:onTrade,
+    kind:'trade', label:waiting ? `Обмен · ${waiting} новых` : 'Обмен', alert:waiting > 0,
+    disabled:!canTrade, reason:canTrade ? null : 'Обмен открыт, когда активный игрок бросил кубики.', run:onTrade,
   }, {
     kind:rolling ? 'dice' : 'end', label:rolling ? 'Бросить кубики' : 'Конец хода', primary:true,
     disabled:busy || (rolling ? !myTurn : !building),
@@ -417,16 +496,16 @@ function IslandChat({chat, act, busy}) {
   </>
 }
 
-function MatchSidebar({game, act, busy, finished, dice}) {
+function MatchSidebar({game, act, busy, finished, dice, online}) {
   const [tab, setTab] = useState('log')
   return <aside className="isle-aside" aria-label="Участники и события партии">
     <section className="isle-side-panel">
       <div className="isle-side-title"><h2>Участники</h2><span>Цель · {game.target} очков</span></div>
       <ul className="isle-scores">{game.players.map((p, i) => <li key={i}
         className={game.active === i && !finished ? 'is-active' : ''} style={{'--seat':COLORS[i]}}>
-        <div><PlayerName name={p.name} suffix={game.me === i ? ' · Ты' : p.bot ? ' · Бот' : ''}/></div>
+        <div><PlayerName name={p.name} suffix={game.me === i ? ' · Ты' : p.bot ? ' · Бот' : online[p.name] === false ? ' · не в сети' : ''}/></div>
         <strong>{p.points}<small>/{game.target}</small></strong>
-        <small>Ресурсы {p.size} · Развитие {p.cards}</small>
+        <small>Карт {p.size} · Развитие {p.cards} · Рыцари {p.knights} · Дорога {p.road}{p.discarding ? ' · сбрасывает' : ''}</small>
         {(game.longest === i || game.army === i) &&
           <small className="isle-award">{[game.longest === i && 'Длинная дорога', game.army === i && 'Большая армия'].filter(Boolean).join(' · ')}</small>}
       </li>)}</ul>
@@ -452,7 +531,17 @@ function MatchSidebar({game, act, busy, finished, dice}) {
   </aside>
 }
 
-function IslandMatch({game, room, act, busy}) {
+function useAttention(text) {
+  useEffect(() => {
+    if (!text) return
+    const base = document.title
+    document.title = `● ${text} · Колонист`
+    try {navigator.vibrate?.(120)} catch {}
+    return () => {document.title = base}
+  }, [text])
+}
+
+function IslandMatch({game, room, data, act, busy}) {
   const [tool, setTool] = useState(null)
   const [pending, setPending] = useState(null)
   const [panel, setPanel] = useState(null)
@@ -460,7 +549,10 @@ function IslandMatch({game, room, act, busy}) {
   const myTurn = game.active === game.me
   const finished = game.phase === 'finished'
   const building = myTurn && game.phase === 'action'
-  const canTrade = game.hand && game.phase === 'action' && (building || game.offer)
+  const canTrade = Boolean(game.hand) && game.phase === 'action'
+  const incoming = (game.offers || []).some(o => o.from !== game.me && !o.accepted.includes(game.me) && !o.declined.includes(game.me))
+  useAttention(finished ? null : game.discard ? 'Сбрось карты' : myTurn ? 'Твой ход' : incoming ? 'Предложение обмена' : null)
+  const online = Object.fromEntries([[data.host_name, true], ...data.players.map(p => [p.name, p.connected !== false])])
   const forced = {setup_home:'home', setup_road:'road', robber:'robber', free_road:'road'}[game.phase]
   const mode = myTurn && !finished ? (forced ?? (building && tool && game.legal[tool].length ? tool : null)) : null
   const selected = pending?.action === mode && game.legal[mode]?.includes(pending.target) ? pending : null
@@ -482,7 +574,7 @@ function IslandMatch({game, room, act, busy}) {
   }
   return <div className="isle-match">
     <section className="isle-turn">
-      <div className="isle-turn-heading"><i style={{background:COLORS[game.active]}}/><div><small>{game.phase.startsWith('setup') ? `РАССТАНОВКА · ${game.cursor+1} / ${game.players.length*2}` : `ХОД ${game.turn}`}{myTurn && !finished ? ' · ТВОЙ ХОД' : ''}</small><h2 role="status">{status}</h2></div></div>
+      <div className="isle-turn-heading"><i style={{background:COLORS[game.active]}}/><div><small>{game.phase.startsWith('setup') ? `РАССТАНОВКА · ${game.cursor+1} / ${game.players.length*2}` : `ХОД ${game.turn}`}{myTurn && !finished ? ' · ТВОЙ ХОД' : ''}</small><h2 role="status">{status}</h2></div><Clock remaining={game.remaining}/></div>
       {(game.phase === 'steal' || mode === 'road' && game.phase === 'free_road' || finished && room.host) && <div className="isle-buttons">
         {finished && room.host && <button className="isle-button is-primary" disabled={busy} onClick={() => act({action:'reset'})}>Новая партия</button>}
         {mode === 'road' && game.phase === 'free_road' && <button className="isle-button" disabled={busy} onClick={() => act({action:'finish_roads'})}>Закончить постройку дорог</button>}
@@ -498,8 +590,8 @@ function IslandMatch({game, room, act, busy}) {
       <IslandActions game={game} mode={mode} building={building} canTrade={canTrade} myTurn={myTurn}
         busy={busy} act={act} onBuild={kind => {setTool(kind);setPending(null)}} onTrade={() => setPanel('trade')}/>
     </section>
-    <MatchSidebar game={game} act={act} busy={busy} finished={finished} dice={dice}/>
-    {panel === 'trade' && canTrade && <CaseDialog title="Обмен ресурсами" onClose={() => setPanel(null)}><Trade key={game.turn} game={game} action={act} busy={busy} myTurn={myTurn}/></CaseDialog>}
+    <MatchSidebar game={game} act={act} busy={busy} finished={finished} dice={dice} online={online}/>
+    {panel === 'trade' && canTrade && <CaseDialog title="Обмен ресурсами" onClose={() => setPanel(null)} wide><Trade key={game.turn} game={game} action={act} busy={busy} myTurn={myTurn}/></CaseDialog>}
     {panel === 'development' && <CaseDialog title="Карты развития" onClose={() => setPanel(null)}>
       {game.cards.length ? <Development game={game} action={async fields => {if (await act(fields)) setPanel(null)}} busy={busy} myTurn={myTurn}/> : <p>Карты развития можно купить в свой ход.</p>}
     </CaseDialog>}
@@ -530,13 +622,15 @@ export default function Colonist({game, room, data, onAction, onLeave, onReady, 
     {error && !game.discard && <p className="isle-error" role="alert">{error}</p>}
     {game.phase === 'lobby'
       ? <IslandLobby game={game} room={room} data={data} act={act} onReady={onReady} onManage={onManage} busy={busy}/>
-      : <IslandMatch key={game.instance} game={game} room={room} act={act} busy={busy}/>}
+      : <IslandMatch key={game.instance} game={game} room={room} data={data} act={act} busy={busy}/>}
     {rules && <CaseDialog title="Как играть в Колонист" onClose={() => setRules(false)}>
       <p>Набери 10 очков. Поселение приносит 1 очко, город — 2. Дорога из пяти звеньев и три сыгранных рыцаря могут принести по 2 очка.</p>
       <p>Сначала поставь два поселения и по дороге рядом с каждым. Между поселениями оставляй свободный перекрёсток. Затем бросай кубики, получай ресурсы за постройки и строй дальше.</p>
       <p>На семёрке все с 8 и более картами сбрасывают половину. Активный игрок передвигает разбойника и забирает карту у одного соседа участка. Заблокированный участок ресурсов не даёт.</p>
       <ul>{Object.entries(PRICES).map(([kind, price]) => <li key={kind}><strong>{BUILD[kind] || 'Карта развития'}</strong> · {price}</li>)}</ul>
-      <p>Банк меняет ресурсы по курсу 4:1. Постройка у порта даёт курс 3:1 или 2:1 для указанного ресурса. Можно обмениваться с другими игроками.</p>
+      <p>Банк меняет ресурсы по курсу 4:1. Постройка у порта даёт курс 3:1 или 2:1 для указанного ресурса.</p>
+      <p>Обмен с игроками открыт после броска кубиков. Активный игрок предлагает обмен всем или кому-то одному; кто согласен, жмёт «Принять», а активный выбирает, с кем меняться. Остальные могут предложить обмен только активному игроку — тот принимает сразу.</p>
+      <p>Если включён таймер и время хода вышло, обязательные шаги сделаются автоматически, а ход перейдёт дальше. Играть можно вдвоём, втроём или вчетвером, вместе с ботами.</p>
     </CaseDialog>}
     {people && room.host && <CaseDialog title="Управление участниками" onClose={() => setPeople(false)}>
       <p>Если игрок выйдет во время партии, его место займёт бот.</p>

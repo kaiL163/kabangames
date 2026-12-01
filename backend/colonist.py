@@ -16,6 +16,15 @@ COST = {
 LIMIT = {'road': 15, 'home': 5, 'city': 4}
 WIN_POINTS = 10
 DECK = ['knight'] * 14 + ['roads', 'plenty', 'monopoly'] * 2 + ['point'] * 5
+EMOJI = dict(zip(RESOURCES, ('🌲', '🧱', '🐑', '🌾', '🪨')))
+CARD_NAMES = {'knight': 'рыцаря', 'roads': '«Две дороги»', 'plenty': '«Два ресурса»', 'monopoly': 'монополию'}
+TURN_CHOICES = (0, 60, 90, 120, 180, 300)
+DISCARD_SECONDS = 45
+MAX_OFFERS = 6
+
+
+def items_text(items):
+    return ' '.join(f'{EMOJI[r]}×{n}' for r, n in items.items() if n) or '—'
 
 
 def geometry():
@@ -58,14 +67,26 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def setup(room):
-    room['colonist'] = {'phase': 'lobby', 'instance': secrets.token_hex(12), 'rev': 0, 'bots': 0}
+def setup(room, turn_seconds=120):
+    room['colonist'] = {'phase': 'lobby', 'instance': secrets.token_hex(12), 'rev': 0, 'bots': 0, 'turn_seconds': turn_seconds}
+
+
+def configure(game, seconds):
+    require(game['phase'] == 'lobby', 'Партия уже идёт.')
+    require(seconds in TURN_CHOICES, 'Выбери время хода из списка.')
+    game['turn_seconds'] = seconds
+
+
+def set_deadline(game, seconds=None):
+    """A fresh clock for the step that is starting now; 0 turns the clock off."""
+    limit = game.get('turn_seconds', 0)
+    game['deadline'] = time.time() + (seconds or limit) if limit else None
 
 
 def start(room):
     game = room['colonist']
     humans = [(room['host'], room['host_name']), *((token, player['name']) for token, player in room['players'].items())]
-    require(3 <= len(humans) + game['bots'] <= 4, 'Для партии нужно 3–4 участника вместе с ботами.')
+    require(2 <= len(humans) + game['bots'] <= 4, 'Для партии нужно 2–4 участника вместе с ботами.')
     players = [{'name': name, 'token': token, 'bot': False} for token, name in humans]
     used = {player['name'].casefold() for player in players}
     for seat in range(game['bots']):
@@ -74,6 +95,7 @@ def start(room):
             name += ' ·'
         used.add(name.casefold())
         players.append({'name': name, 'token': None, 'bot': True})
+    random.shuffle(players)  # who starts is decided by lot, not by who created the room
     for player in players:
         player.update(hand=dict.fromkeys(RESOURCES, 0), cards=[], knights=0)
     land = ['wood']*4 + ['wool']*4 + ['grain']*4 + ['brick']*3 + ['ore']*3 + ['desert']
@@ -97,13 +119,21 @@ def start(room):
         phase='setup_home', players=players, tiles=list(zip(land, [values.get(i) for i in range(len(land))])),
         robber=land.index('desert'), ports=ports, bank=dict.fromkeys(RESOURCES, 19), homes={}, roads={},
         order=order + order[::-1], cursor=0, active=0, anchor=None, turn=1, dice=None, deck=deck,
-        longest=None, army=None, offer=None, pending={}, winner=None, card_used=False, free=0,
-        resume='action', log=[], next_bot=time.time() + .45,
+        longest=None, army=None, offers=[], pending={}, winner=None, card_used=False, free=0,
+        resume='action', log=[], next_bot=time.time() + .45, auto_turn=None,
     )
+    set_deadline(game)
+    log(game, f"Жребий: первым ходит {players[0]['name']}.")
 
 
-def log(game, text):
-    game['log'] = [*game['log'][-39:], text]
+def log(game, text, only=None):
+    """Public line, or a private one shown only to the listed seats."""
+    game['log'] = [*game['log'][-59:], text if only is None else {'text': text, 'only': list(only)}]
+
+
+def log_for(game, seat):
+    return [line if isinstance(line, str) else line['text'] for line in game['log']
+            if isinstance(line, str) or seat in line['only'] or game['phase'] == 'finished']
 
 
 def phase_home(game, vertex, seat):
@@ -210,16 +240,21 @@ def produce(game, number):
             if str(vertex) in game['homes']:
                 seat, kind = game['homes'][str(vertex)]
                 demand[r][seat] += 2 if kind == 'city' else 1
-    delivered = False
+    gains = {}
+    short = []
     for r, seats in demand.items():
         if len(seats) > 1 and sum(seats.values()) > game['bank'][r]:
+            short.append(r)
             continue
         for seat, amount in seats.items():
             n = min(amount, game['bank'][r])
             transfer(game['bank'], game['players'][seat]['hand'], {r: n})
-            delivered = delivered or bool(n)
-    if delivered:
-        log(game, 'Банк выдал ресурсы за постройки около выпавших участков.')
+            if n:
+                gains.setdefault(seat, {})[r] = n
+    parts = [f"{game['players'][seat]['name']} {items_text(items)}" for seat, items in sorted(gains.items())]
+    log(game, f'Выпало {number}: ' + (' · '.join(parts) if parts else 'никто ничего не получил') + '.')
+    if short:
+        log(game, 'В банке не хватило: ' + ' '.join(EMOJI[r] for r in short) + ' — этот ресурс никому не выдан.')
 
 
 def rate(game, seat, resource):
@@ -228,41 +263,88 @@ def rate(game, seat, resource):
     return 2 if resource in ports else 3 if 'any' in ports else 4
 
 
+def clean_items(raw):
+    items = {r: int(n) for r, n in (raw or {}).items() if r in RESOURCES and int(n) > 0}
+    require(all(n <= 19 for n in items.values()), 'Слишком много карт.')
+    return items
+
+
+def prune_offers(game):
+    """Offers disappear when the turn moves on or someone can no longer pay for them."""
+    alive = []
+    for offer in game.get('offers', []):
+        if not can_pay(game['players'][offer['from']]['hand'], offer['give']):
+            continue
+        offer['accepted'] = [i for i in offer['accepted'] if can_pay(game['players'][i]['hand'], offer['take'])]
+        alive.append(offer)
+    game['offers'] = alive
+
+
+def recipients(game, offer):
+    return [i for i in range(len(game['players'])) if i != offer['from'] and offer['to'] in (None, i)]
+
+
+def swap(game, offer, partner):
+    seller, buyer = game['players'][offer['from']], game['players'][partner]
+    require(can_pay(seller['hand'], offer['give']) and can_pay(buyer['hand'], offer['take']), 'Для обмена уже не хватает ресурсов.')
+    transfer(seller['hand'], buyer['hand'], offer['give'])
+    transfer(buyer['hand'], seller['hand'], offer['take'])
+    log(game, f"Обмен: {seller['name']} {items_text(offer['give'])} ⇄ {buyer['name']} {items_text(offer['take'])}.")
+    game['offers'] = [o for o in game['offers'] if o['id'] != offer['id']]
+    prune_offers(game)
+
+
 def trade(game, seat, kind, body):
     hand = game['players'][seat]['hand']
-    offer = game['offer']
-    if kind == 'cancel':
-        require(seat == game['active'] and offer, 'Нет предложения для отмены.')
-        game['offer'] = None
-        return
-    if kind in ('accept', 'decline'):
-        require(offer and seat != offer['from'] and seat not in offer['declined'] and body.get('offer_id') == offer['id'],
-                'Это предложение уже недоступно.')
-        if kind == 'decline':
-            offer['declined'].append(seat)
-            if len(offer['declined']) == len(game['players'])-1:
-                game['offer'] = None
-            return
-        seller = game['players'][offer['from']]
-        give, take = offer['give'], offer['take']
-        require(can_pay(seller['hand'], give) and can_pay(hand, take), 'Для обмена уже не хватает ресурсов.')
-        transfer(seller['hand'], hand, give)
-        transfer(hand, seller['hand'], take)
-        log(game, f"{seller['name']} и {game['players'][seat]['name']} обменялись ресурсами.")
-        game['offer'] = None
-        return
-    give, take = body['give'], body['take']
-    require(give in RESOURCES and take in RESOURCES and give != take, 'Выбери разные ресурсы.')
+    active = game['active']
     if kind == 'bank':
+        give, take = body.get('give'), body.get('take')
+        require(give in RESOURCES and take in RESOURCES and give != take, 'Выбери разные ресурсы.')
+        require(seat == active, 'С банком меняется только активный игрок.')
         price = rate(game, seat, give)
         require(hand[give] >= price and game['bank'][take] > 0, 'Обмен с банком недоступен.')
         transfer(hand, game['bank'], {give: price})
         transfer(game['bank'], hand, {take: 1})
-        log(game, f"{game['players'][seat]['name']} обменял ресурсы с банком.")
-    else:
-        n, m = body.get('give_count', 1), body.get('take_count', 1)
-        require(hand[give] >= n, 'Не хватает ресурсов для предложения.')
-        game['offer'] = {'id': secrets.token_hex(6), 'from': seat, 'give': {give: n}, 'take': {take: m}, 'declined': []}
+        log(game, f"{game['players'][seat]['name']} меняет в банке {EMOJI[give]}×{price} на {EMOJI[take]}×1.")
+        return
+    if kind == 'offer':
+        give, take = clean_items(body.get('give_items')), clean_items(body.get('take_items'))
+        require(give and take, 'Укажи, что отдаёшь и что хочешь получить.')
+        require(not set(give) & set(take), 'Один и тот же ресурс не может быть в обеих частях.')
+        require(can_pay(hand, give), 'Не хватает ресурсов для предложения.')
+        to = body.get('to')
+        if seat != active:
+            to = active  # other players may only propose to whoever is moving now
+        require(to is None or (0 <= to < len(game['players']) and to != seat), 'Выбери, кому предложить.')
+        game['offers'] = [o for o in game['offers'] if o['from'] != seat or o['to'] != to]
+        require(len(game['offers']) < MAX_OFFERS, 'Слишком много открытых предложений.')
+        game['offers'].append({'id': secrets.token_hex(6), 'from': seat, 'to': to, 'give': give, 'take': take,
+                               'accepted': [], 'declined': []})
+        return
+    offer = next((o for o in game['offers'] if o['id'] == body.get('offer_id')), None)
+    require(offer is not None, 'Это предложение уже недоступно.')
+    if kind == 'cancel':
+        require(seat == offer['from'], 'Снять предложение может только его автор.')
+        game['offers'].remove(offer)
+        return
+    if kind == 'confirm':
+        partner = body.get('partner')
+        require(seat == offer['from'] == active and partner in offer['accepted'], 'Этот игрок не принимал предложение.')
+        swap(game, offer, partner)
+        return
+    require(seat in recipients(game, offer) and seat not in offer['declined'], 'Это предложение адресовано не тебе.')
+    if kind == 'decline':
+        offer['declined'].append(seat)
+        if seat in offer['accepted']:
+            offer['accepted'].remove(seat)
+        if set(recipients(game, offer)) <= set(offer['declined']):
+            game['offers'].remove(offer)
+        return
+    require(can_pay(hand, offer['take']), 'Не хватает ресурсов для этого обмена.')
+    if seat == active:
+        swap(game, offer, seat)  # the moving player agrees to a proposal made to them: done at once
+    elif seat not in offer['accepted']:
+        offer['accepted'].append(seat)  # the moving player then picks one of those who agreed
 
 
 def play_card(game, seat, body):
@@ -270,18 +352,23 @@ def play_card(game, seat, body):
     kind = body.get('card')
     card = next((card for card in player['cards'] if card['kind'] == kind and card['turn'] < game['turn']), None)
     require(card is not None and kind != 'point' and not game['card_used'], 'Эту карту пока нельзя сыграть.')
+    detail = ''
     if kind == 'plenty':
         resources = body.get('resources', [])
         require(len(resources) == 2 and all(r in RESOURCES for r in resources), 'Выбери два ресурса.')
         amount = Counter(resources)
         require(can_pay(game['bank'], amount), 'В банке недостаточно этих ресурсов.')
         transfer(game['bank'], player['hand'], amount)
+        detail = f" и берёт из банка {items_text(amount)}"
     elif kind == 'monopoly':
         resource = body.get('take')
         require(resource in RESOURCES, 'Выбери ресурс.')
+        taken = 0
         for i, other in enumerate(game['players']):
             if i != seat:
+                taken += other['hand'][resource]
                 transfer(other['hand'], player['hand'], {resource: other['hand'][resource]})
+        detail = f" на {EMOJI[resource]} и забирает {taken} шт."
     elif kind == 'roads':
         previous = game['phase']
         game['phase'] = 'free_road'
@@ -295,7 +382,7 @@ def play_card(game, seat, body):
         game.update(resume=game['phase'], phase='robber')
     player['cards'].remove(card)
     game['card_used'] = True
-    log(game, f"{player['name']} сыграл карту развития.")
+    log(game, f"{player['name']} играет {CARD_NAMES[kind]}{detail}.")
 
 
 def build(game, seat, kind, target):
@@ -322,6 +409,7 @@ def build(game, seat, kind, target):
             game.update(cursor=cursor, active=0, phase='roll')
         else:
             game.update(cursor=cursor, active=game['order'][cursor], phase='setup_home')
+        set_deadline(game)
     elif phase == 'free_road':
         game['free'] -= 1
         if not game['free'] or not available(game, seat)['road']:
@@ -329,9 +417,12 @@ def build(game, seat, kind, target):
     game['longest'] = bonus([road_length(game, i) for i in range(len(game['players']))], 5, game['longest'])
 
 
-def move(game, seat, body):
+def move(game, seat, body, auto=False):
     kind, phase = body['action'], game['phase']
     require(seat is not None and phase != 'finished', 'Партия уже закончена.')
+    turn_before, active_before = game['turn'], game['active']
+    game.setdefault('offers', [])
+    game.pop('offer', None)
     player = game['players'][seat]
     hand = player['hand']
     if kind == 'discard':
@@ -341,10 +432,12 @@ def move(game, seat, body):
                 and sum(counts.values()) == pending and can_pay(hand, counts), 'Выбери нужное количество карт для сброса.')
         transfer(hand, game['bank'], counts)
         del game['pending'][str(seat)]
+        log(game, f"{player['name']} сбрасывает {sum(counts.values())} карт.")
         if not game['pending']:
             game['phase'] = 'robber'
-    elif kind in ('accept', 'decline'):
-        require(phase == 'action', 'Обмен сейчас закрыт.')
+            set_deadline(game, 1 if game.get('auto_turn') == game['turn'] else 30)
+    elif kind in ('accept', 'decline', 'offer', 'cancel') and seat != game['active']:
+        require(phase == 'action', 'Обмен открыт, когда активный игрок бросил кубики.')
         trade(game, seat, kind, body)
     else:
         require(seat == game['active'], 'Сейчас ход другого игрока.')
@@ -359,6 +452,9 @@ def move(game, seat, body):
                 totals = [sum(p['hand'].values()) for p in game['players']]
                 game['pending'] = {str(i): n//2 for i, n in enumerate(totals) if n > 7}
                 game.update(phase='discard' if game['pending'] else 'robber', resume='action')
+                log(game, 'Семёрка! ' + ('Игроки с 8+ картами сбрасывают половину.' if game['pending'] else 'Разбойник выходит на охоту.'))
+                if game['pending']:
+                    set_deadline(game, DISCARD_SECONDS)
             else:
                 produce(game, number)
                 game['phase'] = 'action'
@@ -374,8 +470,9 @@ def move(game, seat, body):
             resource = random.choice(list(Counter(other['hand']).elements()))
             transfer(other['hand'], hand, {resource: 1})
             log(game, f"{player['name']} забирает одну карту у {other['name']}.")
+            log(game, f"Украдено: {EMOJI[resource]} {NAMES[resource]} ({player['name']} ← {other['name']}).", only=(seat, target))
             game['phase'] = game['resume']
-        elif kind in ('bank', 'offer', 'cancel') and phase == 'action':
+        elif kind in ('bank', 'offer', 'cancel', 'confirm', 'accept', 'decline') and phase == 'action':
             trade(game, seat, kind, body)
         elif kind == 'buy' and available(game, seat)['card']:
             transfer(hand, game['bank'], COST['card'])
@@ -387,14 +484,18 @@ def move(game, seat, body):
             game.update(phase=game['resume'], free=0)
         elif kind == 'end' and phase == 'action':
             game.update(active=(seat+1) % len(game['players']), turn=game['turn']+1,
-                        phase='roll', dice=None, offer=None, card_used=False)
+                        phase='roll', dice=None, offers=[], card_used=False)
+            set_deadline(game)
         else:
             raise ValueError('Это действие сейчас недоступно.')
     if not game['phase'].startswith('setup') and points(game, game['active'], True) >= WIN_POINTS:
-        game.update(phase='finished', winner=game['active'], offer=None)
+        game.update(phase='finished', winner=game['active'], offers=[], deadline=None)
         log(game, f"{game['players'][game['active']]['name']} набирает {WIN_POINTS} очков и побеждает.")
-    if (offer := game['offer']) and not can_pay(game['players'][offer['from']]['hand'], offer['give']):
-        game['offer'] = None
+    prune_offers(game)
+    # A player who is busy with their turn is never cut off in the middle of it.
+    if (not auto and game.get('deadline') and seat == active_before == game['active'] and game['turn'] == turn_before
+            and game['phase'] not in ('discard', 'finished')):
+        game['deadline'] = max(game['deadline'], time.time() + 15)
     game['rev'] += 1
     game['next_bot'] = time.time() + .45
 
@@ -418,15 +519,24 @@ def view(room, token):
     if not game:
         return None
     public = {key: game[key] for key in ('phase', 'instance', 'rev', 'bots')}
+    public['turn_seconds'] = game.get('turn_seconds', 0)
+    public['turn_choices'] = TURN_CHOICES
     public['chat'] = [{k: item[k] for k in ('id', 'name', 'text')} for item in game.get('chat', [])]
     if game['phase'] == 'lobby':
         return public
     seat = seat_for(game, token)
     own = game['players'][seat] if seat is not None else None
     public.update({key: game[key] for key in ('active', 'turn', 'dice', 'bank', 'homes', 'roads', 'robber',
-                                              'ports', 'offer', 'log', 'winner', 'longest', 'army', 'cursor')})
+                                              'ports', 'winner', 'longest', 'army', 'cursor')})
+    public['log'] = log_for(game, seat)
+    public['offers'] = [{k: o[k] for k in ('id', 'from', 'to', 'give', 'take', 'accepted', 'declined')}
+                        for o in game.get('offers', []) if seat is not None and (o['from'] == seat or o['to'] in (None, seat))
+                        or game['phase'] == 'finished']
+    deadline = game.get('deadline')
+    public['remaining'] = max(0, int(deadline - time.time() + .999)) if deadline and game['phase'] != 'finished' else None
     public.update(
-        players=[{'name': p['name'], 'bot': p['bot'], 'cards': len(p['cards']), 'size': sum(p['hand'].values()),
+        players=[{'name': p['name'], 'bot': p['bot'], 'cards': len(p['cards']), 'size': sum(p['hand'].values()), 'knights': p['knights'],
+                  'road': road_length(game, i), 'discarding': str(i) in game['pending'],
                   'points': points(game, i, seat == i or game['phase'] == 'finished')}
                  for i, p in enumerate(game['players'])],
         vertices=VERTICES, edges=EDGES,
@@ -536,11 +646,59 @@ def bot_turn(game, seat):
     return {'action': 'end'}
 
 
+def bot_likes(game, seat, offer):
+    """A bot agrees when it gets at least as many cards as it gives and the cards it gives are its spares."""
+    hand = game['players'][seat]['hand']
+    if not can_pay(hand, offer['take']):
+        return False
+    gets, gives = sum(offer['give'].values()), sum(offer['take'].values())
+    spare = all(hand[r] - n >= 1 for r, n in offer['take'].items())
+    wanted = any(hand[r] <= 1 for r in offer['give'])
+    return gets >= gives and spare and wanted
+
+
+def auto_body(game, seat):
+    """What happens for a player whose clock ran out: forced steps are made for them, then the turn ends."""
+    phase = game['phase']
+    if phase == 'action':
+        return {'action': 'end'}
+    if phase == 'free_road':
+        return {'action': 'finish_roads'}
+    return bot_turn(game, seat)
+
+
+def timeout_step(game, bots):
+    if game.get('deadline') is None or time.time() < game['deadline'] or game['phase'] in ('lobby', 'finished'):
+        return False
+    if game['phase'] == 'discard':
+        seat = next(int(s) for s in game['pending'])
+        hand = game['players'][seat]['hand']
+        counts = Counter(random.sample(list(Counter(hand).elements()), game['pending'][str(seat)]))
+        log(game, f"{game['players'][seat]['name']} не успел — карты сброшены случайно.")
+        move(game, seat, {'action': 'discard', 'counts': dict(counts)}, auto=True)
+        return True
+    seat = game['active']
+    if seat in bots:
+        return False
+    if game.get('auto_turn') != game['turn']:
+        game['auto_turn'] = game['turn']
+        log(game, f"У {game['players'][seat]['name']} вышло время — ход доигран автоматически.")
+    body = auto_body(game, seat)
+    if body is None:
+        return False
+    move(game, seat, body, auto=True)
+    if game['active'] == seat and game['phase'] not in ('finished', 'discard'):
+        game['deadline'] = time.time()  # keep finishing the same turn on the next step
+    return True
+
+
 def bot_step(game, eligible=None, *, paced=False):
     if not game or game['phase'] in ('lobby', 'finished'):
         return False
     if paced and time.time() < game['next_bot']:
         return False
+    if paced and timeout_step(game, {i for i, p in enumerate(game['players']) if p['bot']}):
+        return True
     bots = {i for i, p in enumerate(game['players']) if p['bot']} if eligible is None else eligible
     if game['phase'] == 'discard':
         for seat in sorted(bots):
@@ -550,14 +708,12 @@ def bot_step(game, eligible=None, *, paced=False):
                 counts = Counter(random.sample(pool, game['pending'][str(seat)]))
                 move(game, seat, {'action': 'discard', 'counts': counts})
                 return True
-    if (offer := game['offer']) and game['phase'] == 'action':
-        for seat in sorted(bots-{offer['from'], *offer['declined']}):
-            hand = game['players'][seat]['hand']
-            offered, requested = next(iter(offer['give'])), next(iter(offer['take']))
-            acceptable = (can_pay(hand, offer['take']) and hand[requested] > hand[offered]
-                          and sum(offer['give'].values()) >= sum(offer['take'].values()))
-            move(game, seat, {'action': 'accept' if acceptable else 'decline', 'offer_id': offer['id']})
-            return True
+    if game['phase'] == 'action':
+        for offer in game.get('offers', []):
+            for seat in sorted(bots):
+                if seat in recipients(game, offer) and seat not in offer['declined'] and seat not in offer['accepted']:
+                    move(game, seat, {'action': 'accept' if bot_likes(game, seat, offer) else 'decline', 'offer_id': offer['id']})
+                    return True
     if game['active'] in bots:
         body = bot_turn(game, game['active'])
         if body:

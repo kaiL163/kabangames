@@ -563,9 +563,14 @@ async def monopoly_action(body: MonopolyAction, request: Request):
 class ColonistAction(Credentials):
     instance: str = Field(max_length=40)
     rev: int = Field(ge=0)
-    action: Literal['add_bot', 'remove_bot', 'start', 'reset', 'home', 'road', 'city', 'roll',
-                    'discard', 'robber', 'steal', 'bank', 'offer', 'accept', 'decline',
+    action: Literal['add_bot', 'remove_bot', 'start', 'reset', 'configure', 'home', 'road', 'city', 'roll',
+                    'discard', 'robber', 'steal', 'bank', 'offer', 'accept', 'decline', 'confirm',
                     'cancel', 'buy', 'play', 'finish_roads', 'end', 'chat']
+    give_items: dict[Literal['wood', 'brick', 'wool', 'grain', 'ore'], Annotated[int, Field(ge=0, le=19)]] = Field(default_factory=dict)
+    take_items: dict[Literal['wood', 'brick', 'wool', 'grain', 'ore'], Annotated[int, Field(ge=0, le=19)]] = Field(default_factory=dict)
+    to: int | None = Field(default=None, ge=0, le=3)
+    partner: int | None = Field(default=None, ge=0, le=3)
+    seconds: int = Field(default=120, ge=0, le=300)
     target: int | None = Field(default=None, ge=0, le=100)
     give: str = Field(default='', max_length=12)
     take: str = Field(default='', max_length=12)
@@ -591,12 +596,15 @@ async def colonist_action(body: ColonistAction):
             if body.action == 'chat':
                 name = room['host_name'] if host else room['players'][body.token]['name']
                 colonist.send_chat(game, body.token, name, body.text)
-            elif body.action in ('add_bot', 'remove_bot', 'start', 'reset'):
+            elif body.action in ('add_bot', 'remove_bot', 'start', 'reset', 'configure'):
                 colonist.require(host, 'Настройки меняет только ведущий.')
-                if body.action == 'reset':
+                if body.action == 'configure':
+                    colonist.configure(game, body.seconds)
+                    game['rev'] += 1
+                elif body.action == 'reset':
                     colonist.require(game['phase'] == 'finished', 'Партия ещё не закончена.')
                     bots = game['bots']
-                    colonist.setup(room)
+                    colonist.setup(room, game.get('turn_seconds', 120))
                     room['colonist']['bots'] = bots
                 else:
                     colonist.require(game['phase'] == 'lobby', 'Партия уже идёт.')
