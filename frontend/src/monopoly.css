@@ -571,3 +571,7 @@ body:has(.mp-live){overflow:hidden}
  .mp-rule-goal>div{min-width:0;flex:1 1 120px}
  .mp-rule-ways>span{padding:8px 4px}
 }
+
+.mp-rule-stations{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.mp-rule-stations>div{display:grid;justify-items:center;gap:4px;padding:8px 4px;border-radius:12px;background:#fff;border-top:4px solid #65758a}
+.mp-rule-stations span{font-size:13px;letter-spacing:-.25em;white-space:nowrap}.mp-rule-stations b{font-size:14px}

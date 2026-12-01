@@ -13,11 +13,18 @@ GROUPS = {
 }
 START_BONUS = 200
 BAIL = 50
+# Like railroads and utilities in the classic game: no upgrades, rent depends on how many the owner holds.
+SPECIAL = {'transport': 'station', 'service': 'utility'}
+STATION_RENT = (25, 50, 100, 200)
+UTILITY_FACTOR = (4, 10)
 
 
 def property_tile(name, icon, group, price):
-    return dict(name=name, icon=icon, group=group, kind='property',
+    tile = dict(name=name, icon=icon, group=group, kind='property',
                 price=price, rent=price // 5, upgrade=price // 2)
+    if group in SPECIAL:
+        tile.update(special=SPECIAL[group], upgrade=0)
+    return tile
 
 
 BOARD = [
@@ -207,6 +214,21 @@ def active_seats(game):
     return [i for i, player in enumerate(game['players']) if not player['eliminated']]
 
 
+def owned_in_group(game, seat, group):
+    return sum(asset['owner'] == seat and PROPERTIES[tile]['group'] == group for tile, asset in game['assets'].items())
+
+
+def rent_for(game, tile, dice_total):
+    spec, asset = PROPERTIES[tile], game['assets'][tile]
+    owned = owned_in_group(game, asset['owner'], spec['group'])
+    if spec.get('special') == 'station':
+        return STATION_RENT[min(owned, len(STATION_RENT)) - 1]
+    if spec.get('special') == 'utility':
+        return UTILITY_FACTOR[min(owned, len(UTILITY_FACTOR)) - 1] * dice_total
+    multiplier = 2 if owns_group(game, asset['owner'], spec['group']) else 1
+    return spec['rent'] * (multiplier + asset['level'] * 2)
+
+
 def owns_group(game, seat, group):
     return all(game['assets'].get(tile, {}).get('owner') == seat
                for tile, spec in PROPERTIES.items() if spec['group'] == group)
@@ -359,8 +381,7 @@ def advance(game, steps, now):
         if asset is None:
             phase(game, 'buy', now)
         elif asset['owner'] != game['active']:
-            multiplier = 2 if owns_group(game, asset['owner'], tile['group']) else 1
-            rent = tile['rent'] * (multiplier + asset['level'] * 2)
+            rent = rent_for(game, key, sum(game.get('dice') or (0, 0)) or steps)
             log(game, f"{player['name']} должен {rent} ₭ за аренду игроку {game['players'][asset['owner']]['name']}.", important=True)
             charge(game, rent, asset['owner'], now)
     elif kind == 'tax':
@@ -437,7 +458,7 @@ def allowed(game, seat):
         return choices
     tile = str(player['position'])
     owned = [tile for tile, asset in game['assets'].items() if asset['owner'] == seat]
-    upgrade = [tile for tile in owned if game['assets'][tile]['level'] < 3
+    upgrade = [tile for tile in owned if game['assets'][tile]['level'] < 3 and not PROPERTIES[tile].get('special')
                and player['cash'] >= PROPERTIES[tile]['upgrade'] and owns_group(game, seat, PROPERTIES[tile]['group'])]
     if stage == 'roll':
         return dict(choices, roll=True, bail=bool(player['detained']) and player['cash'] >= BAIL,

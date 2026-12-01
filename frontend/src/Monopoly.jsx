@@ -46,13 +46,20 @@ const KIND_LABELS = {start: 'Старт', event: 'Шанс', tax: 'Городс�
 const KIND_TEXT = {tax: 'Заплати в казну 80 ₭.', bonus: 'Получи из казны 65 ₭.'}
 const groupTiles = (game, group) => game.board.flatMap((tile, index) => tile.group === group ? [String(index)] : [])
 const ownsGroup = (game, owner, group) => groupTiles(game, group).every(id => game.assets[id]?.owner === owner)
-// Mirrors backend advance(): base rent x (2 for a full group, 1 otherwise) + 2 x base rent per upgrade.
+// Mirrors backend rent_for(): stations by how many the owner holds, utilities by the dice, streets by group and upgrades.
+const STATION_RENT = [25, 50, 100, 200]
+const UTILITY_FACTOR = [4, 10]
+const ownedIn = (game, owner, group) => groupTiles(game, group).filter(id => game.assets[id]?.owner === owner).length
 function rentFor(game, index) {
   const tile = game.board[index]
   const asset = game.assets[index]
   if (!asset || !tile.rent) return null
+  const owned = ownedIn(game, asset.owner, tile.group)
+  if (tile.special === 'station') return STATION_RENT[Math.min(owned, 4) - 1]
+  if (tile.special === 'utility') return `🎲×${UTILITY_FACTOR[Math.min(owned, 2) - 1]}`
   return tile.rent * ((ownsGroup(game, asset.owner, tile.group) ? 2 : 1) + asset.level * 2)
 }
+const rentText = value => typeof value === 'number' ? money(value) : `сумма кубиков ${value.slice(2)}`
 const MODES = {
   classic: {label: 'Классика', note: '1 200 ₭ на старте и до 24 кругов. Спокойная партия с торговлей.',
     icon: 'M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm1.5 4.5h.01m7 0h.01M12 12h.01m-3.5 3.5h.01m7 0h.01'},
@@ -512,7 +519,7 @@ function Board({game, selected, onSelect, trade, controls, children, moving = fa
       const rent = rentFor(game, index)
       return <button key={index} type="button" className={`mp-tile mp-${tile.kind} mp-edge-${side}${index % 10 === 0 ? ' mp-corner' : ''}${asset ? ' is-owned' : ''}`}
         onClick={event => onSelect(index, event.currentTarget)}
-        aria-label={`${tile.name}${asset ? `, владелец ${game.players[asset.owner].name}, аренда ${money(rent)}` : tile.price ? `, ${money(tile.price)}` : ''}`}
+        aria-label={`${tile.name}${asset ? `, владелец ${game.players[asset.owner].name}, аренда ${rentText(rent)}` : tile.price ? `, ${money(tile.price)}` : ''}`}
         aria-pressed={picked} disabled={Boolean(trade && !canTrade)}
         style={{gridRow:row, gridColumn:column, '--group':game.groups[tile.group]?.[1], '--owner':COLORS[asset?.owner]}}>
         <span className="mp-tile-face">
@@ -524,7 +531,7 @@ function Board({game, selected, onSelect, trade, controls, children, moving = fa
         <span className="mp-tile-name">{tile.name}</span>
         </span>
         {tile.price && (asset
-          ? <small className="mp-price is-owned" title={`Аренда · ${game.players[asset.owner].name}`}>{rent}<span> ₭</span></small>
+          ? <small className="mp-price is-owned" title={`Аренда · ${game.players[asset.owner].name}`}>{rent}{typeof rent === 'number' && <span> ₭</span>}</small>
           : <small className="mp-price">{tile.price}<span> ₭</span></small>)}
         {asset?.level > 0 && <span className="mp-upgrades" aria-label={`Улучшений: ${asset.level}`}>◆ {asset.level}</span>}
         <span className="mp-tokens">{game.players.map((player, seat) =>
@@ -704,8 +711,10 @@ function Actions({game, busy, action, leave}) {
   </section>
   if (phase === 'buy') return <section className="mp-panel mp-action mp-decision">
     <h2>Покупаем {tile.name}? {clock}</h2>
-    <p className="mp-action-hint">Если откажешься, объект уйдёт на общий аукцион. Базовая аренда {money(tile.rent)},
-      с полной группой — {money(tile.rent * 2)}.</p>
+    <p className="mp-action-hint">Если откажешься, объект уйдёт на общий аукцион. {tile.special === 'station'
+      ? `Аренда вокзала: ${STATION_RENT.map(money).join(' → ')} — по числу вокзалов у владельца.`
+      : tile.special === 'utility' ? 'Аренда службы: сумма кубиков ×4, а если обе службы твои — ×10.'
+      : `Базовая аренда ${money(tile.rent)}, с полной группой — ${money(tile.rent * 2)}.`}</p>
     <div className="mp-choice">
       <button className="mp-primary" disabled={busy || !legal.buy} onClick={() => action('buy')}>Купить за {money(tile.price)}</button>
       <button disabled={busy} onClick={() => action('auction')}>На аукцион</button>
@@ -791,8 +800,12 @@ function TileCard({game, selected, anchor, close, action, busy}) {
   const owner = asset ? game.players[asset.owner] : null
   const inGroup = tile.group ? groupTiles(game, tile.group) : []
   const ownedInGroup = asset ? inGroup.filter(tileId => game.assets[tileId]?.owner === asset.owner).length : 0
-  const current = !asset ? -1 : asset.level ? asset.level + 1 : ownedInGroup === inGroup.length ? 1 : 0
-  const rows = tile.rent ? [['Базовая аренда', 1], ['Вся группа', 2], ['1 улучшение', 4], ['2 улучшения', 6], ['3 улучшения', 8]] : []
+  const special = tile.special
+  const current = !asset ? -1 : special ? ownedInGroup - 1 : asset.level ? asset.level + 1 : ownedInGroup === inGroup.length ? 1 : 0
+  const rows = !tile.rent ? []
+    : special === 'station' ? STATION_RENT.map((value, i) => [`${i + 1} ${i ? 'вокзала' : 'вокзал'}`, money(value)])
+    : special === 'utility' ? UTILITY_FACTOR.map((value, i) => [`${i + 1} ${i ? 'службы' : 'служба'}`, `кубики ×${value}`])
+    : [['Базовая аренда', 1], ['Вся группа', 2], ['1 улучшение', 4], ['2 улучшения', 6], ['3 улучшения', 8]].map(([label, factor]) => [label, money(tile.rent * factor)])
   const sale = tile.price ? Math.floor((tile.price + (asset?.level ?? 0) * tile.upgrade) / 2) : 0
   const mine = asset && asset.owner === game.me
   return <aside ref={card} className={`mp-tile-card${place ? ' is-floating' : ''}`} role="dialog" aria-label={tile.name}
@@ -803,13 +816,14 @@ function TileCard({game, selected, anchor, close, action, busy}) {
       <button type="button" onClick={close} aria-label="Закрыть">×</button>
     </header>
     {tile.price ? <div className="mp-tile-card-body">
-      <p>Аренда растёт, если собрать всю группу ({inGroup.length} {inGroup.length === 2 ? 'объекта' : 'объектов'}),
-        и с каждым улучшением.</p>
-      <dl className="mp-rent-table">{rows.map(([label, factor], index) => <div key={label} className={index === current ? 'is-current' : undefined}>
-        <dt>{label}</dt><dd>{money(tile.rent * factor)}</dd></div>)}</dl>
+      <p>{special === 'station' ? 'Чем больше вокзалов у владельца, тем дороже стоянка на каждом. Улучшать нельзя.'
+        : special === 'utility' ? 'Платишь сумму, выпавшую на кубиках, умноженную на 4 или на 10. Улучшать нельзя.'
+        : `Аренда растёт, если собрать всю группу (${inGroup.length} ${inGroup.length === 2 ? 'объекта' : 'объектов'}), и с каждым улучшением.`}</p>
+      <dl className="mp-rent-table">{rows.map(([label, value], index) => <div key={label} className={index === current ? 'is-current' : undefined}>
+        <dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       <dl className="mp-rent-table">
         <div><dt>Стоимость</dt><dd>{money(tile.price)}</dd></div>
-        <div><dt>Улучшение</dt><dd>{money(tile.upgrade)}</dd></div>
+        {!special && <div><dt>Улучшение</dt><dd>{money(tile.upgrade)}</dd></div>}
         <div><dt>Продажа банку</dt><dd>{money(sale)}</dd></div>
       </dl>
       <p className="mp-tile-owner">{owner
@@ -818,7 +832,7 @@ function TileCard({game, selected, anchor, close, action, busy}) {
       {(legal.upgrade?.includes(id) || legal.sell?.includes(id)) ? <div className="mp-choice">
         {legal.upgrade?.includes(id) && <button className="mp-primary" disabled={busy} onClick={() => action('upgrade', {tile: id})}>Улучшить за {money(tile.upgrade)}</button>}
         {legal.sell?.includes(id) && <button disabled={busy} onClick={() => action('sell', {tile: id})}>Продать за {money(sale)}</button>}
-      </div> : mine && <p className="mp-action-hint">{asset.level >= 3 ? 'Улучшено до максимума.'
+      </div> : mine && <p className="mp-action-hint">{special ? 'Этот объект не улучшается.' : asset.level >= 3 ? 'Улучшено до максимума.'
         : ownedInGroup < inGroup.length ? 'Собери всю группу, чтобы улучшать объект.'
         : 'Улучшать и продавать можно в свой ход.'}</p>}
     </div> : <div className="mp-tile-card-body"><p>{tile.description ?? KIND_TEXT[tile.kind]}</p></div>}
@@ -932,6 +946,20 @@ function RulesSheet({game}) {
         </div>)}
       </div>
       <p>Собери <b>всю группу одного цвета</b> — аренда ×2 и можно строить до трёх улучшений ◆.</p>
+    </RuleCard>
+
+    <RuleCard icon="🚉" title="Вокзалы">
+      <div className="mp-rule-stations">{STATION_RENT.map((value, i) => <div key={value}>
+        <span aria-hidden="true">{'🚉'.repeat(i + 1)}</span><b>{money(value)}</b></div>)}</div>
+      <p>Чем больше вокзалов у владельца — тем дороже. Без улучшений.</p>
+    </RuleCard>
+
+    <RuleCard icon="⚡" title="Службы">
+      <div className="mp-rule-split">
+        <div><b>1 служба</b><span>🎲 × 4</span><small>сумма кубиков</small></div>
+        <div><b>Обе службы</b><span>🎲 × 10</span><small>сумма кубиков</small></div>
+      </div>
+      <p>Выпало 7 — платишь 28 или 70 ₭. Без улучшений.</p>
     </RuleCard>
 
     <RuleCard icon="🗺" title="Особые клетки" wide>

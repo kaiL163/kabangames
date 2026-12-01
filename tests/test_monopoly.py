@@ -223,6 +223,28 @@ class MonopolyRulesTests(unittest.TestCase):
         city.move(game, seat, {'action': 'roll'}, 300)
         self.assertFalse(game['players'][seat]['away'])
 
+    def test_stations_and_utilities_follow_their_own_rent(self):
+        stations = [t for t, spec in city.PROPERTIES.items() if spec.get('special') == 'station']
+        utilities = [t for t, spec in city.PROPERTIES.items() if spec.get('special') == 'utility']
+        self.assertEqual((len(stations), len(utilities)), (4, 2))
+        self.game['dice'] = [3, 4]
+        for count, rent in zip(range(1, 5), city.STATION_RENT):
+            self.game['assets'] = {t: {'owner': 1, 'level': 0} for t in stations[:count]}
+            self.assertEqual(city.rent_for(self.game, stations[0], 7), rent)
+        self.game['assets'] = {utilities[0]: {'owner': 1, 'level': 0}}
+        self.assertEqual(city.rent_for(self.game, utilities[0], 7), 28)
+        self.game['assets'][utilities[1]] = {'owner': 1, 'level': 0}
+        self.assertEqual(city.rent_for(self.game, utilities[0], 7), 70)
+        self.game['assets'] = {t: {'owner': 0, 'level': 0} for t in stations + utilities}
+        self.assertEqual(city.allowed(self.game, 0)['upgrade'], [])
+        # Landing on a rival utility charges by the roll that brought the player there.
+        self.game['assets'] = {utilities[0]: {'owner': 1, 'level': 0}}
+        target = int(utilities[0])
+        self.game['players'][0]['position'] = (target - 5) % 40
+        with patch.object(city.random, 'randint', side_effect=[2, 3]):
+            self.act(0, 'roll')
+        self.assertEqual(self.game['players'][1]['cash'], 1200 + 20)
+
     def test_bot_party_reaches_end(self):
         self.assertTrue(monopoly_check())
 
