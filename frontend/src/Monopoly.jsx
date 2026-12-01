@@ -3,6 +3,7 @@ import {Link, useNavigate, useSearchParams} from 'react-router-dom'
 import {AccountLink, Avatar, useAccount} from './Account.jsx'
 import {CaseDialog} from './DetectiveUI.jsx'
 import CameraStrip, {CameraContext, CameraTile} from './CameraStrip.jsx'
+import {DiceThrow, Die, SoundToggle, THROW_MS} from './MonopolyDice.jsx'
 import './monopoly.css'
 import './colonist.css'
 
@@ -408,9 +409,8 @@ function RoomLobby({game, data, room, action, busy, toggleReady, managePlayer, l
 }
 
 // Timings match DICE_SECONDS and STEP_SECONDS in backend/monopoly.py, so bots wait for the walk to finish.
-const DICE_MS = 800
+const DICE_MS = THROW_MS
 const STEP_MS = 240
-const PIPS = {1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9]}
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 // last_roll defaults to the turn number before anyone rolls, so a roll is identified by turn and dice together.
 const rollKey = game => game?.dice ? `${game.last_roll}:${game.dice.join('-')}` : null
@@ -428,41 +428,6 @@ export function BoarToken({color, title}) {
   </svg>
 }
 
-function Die({value}) {
-  return <span className="mp-die" data-value={value} aria-hidden="true">
-    {PIPS[value].map(cell => <i key={cell} style={{gridArea: `${Math.ceil(cell / 3)} / ${(cell - 1) % 3 + 1}`}}/>)}
-  </span>
-}
-
-// Shows random faces while "rolling", then settles on the real result with its sum.
-function DicePair({values, animate}) {
-  // Changing faces is not large motion, so it also plays with reduced motion (the CSS tumble does not).
-  const [shown, setShown] = useState(animate ? [1, 1] : values)
-  const [rolling, setRolling] = useState(animate)
-  useEffect(() => {
-    if (!rolling) return
-    let ticks = 0
-    const face = () => 1 + Math.floor(Math.random() * 6)
-    const timer = setInterval(() => {
-      ticks += 1
-      if (ticks * 80 >= DICE_MS - 80) {
-        clearInterval(timer)
-        setShown(values)
-        setRolling(false)
-      } else setShown([face(), face()])
-    }, 80)
-    return () => clearInterval(timer)
-  }, [])
-  const double = values[0] === values[1]
-  return <div className={`mp-dice${rolling ? ' is-rolling' : ''}`} role="status"
-    aria-label={rolling ? 'Кубики катятся' : `Выпало ${values[0]} и ${values[1]}`}>
-    <div className="mp-dice-pair">{shown.map((value, index) => <Die key={index} value={value}/>)}</div>
-    <span className={`mp-dice-sum${double ? ' is-double' : ''}`} aria-hidden={rolling}>
-      {rolling ? 'Бросок…' : `${values[0]} + ${values[1]} = ${values[0] + values[1]}${double ? ' · дубль!' : ''}`}
-    </span>
-  </div>
-}
-
 function tilePosition(index) {
   if (index <= 10) return [1, index + 1]
   if (index <= 20) return [index - 9, 11]
@@ -470,7 +435,7 @@ function tilePosition(index) {
   return [41 - index, 1]
 }
 
-function Board({game, selected, onSelect, trade, controls, children, moving = false}) {
+function Board({game, selected, onSelect, trade, controls, children, notice = null, moving = false}) {
   const active = game.players[game.active]
   const [joinedRoll] = useState(rollKey(game))
   const activeTile = game.board[active.position]
@@ -570,7 +535,8 @@ function Board({game, selected, onSelect, trade, controls, children, moving = fa
             {/* During the walk the destination would spoil the roll, so only the mover is named. */}
             <span><b>{moving ? 'Фишка в пути' : active.name}</b>{moving ? '' : ` · ${activeTile.name}`}</span>
           </p>}
-          {game.dice && <DicePair key={rollKey(game)} values={game.dice} animate={rollKey(game) !== joinedRoll}/>}
+          {game.dice && <DiceThrow key={rollKey(game)} values={game.dice} animate={rollKey(game) !== joinedRoll} color={COLORS[game.last_roller ?? game.active]}/>}
+          {notice}
           {game.chance_notice && !moving && <div className="mp-chance-notice" role="status">
             <strong><span aria-hidden="true">?</span> Шанс · {game.chance_notice.player}</strong>
             <span>{game.chance_notice.text}</span>
@@ -1104,6 +1070,7 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
   const [moving, setMoving] = useState(false)
   const lastRoll = rollKey(data?.monopoly)
   const seenRoll = useRef(lastRoll)
+  const watchedRoll = useRef(null)  // the last roll this screen saw happen live
   useEffect(() => {
     const dice = data?.monopoly?.dice
     if (lastRoll === seenRoll.current || !dice) {
@@ -1112,6 +1079,7 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
       return
     }
     seenRoll.current = lastRoll
+    watchedRoll.current = lastRoll
     setMoving(true)
     const timer = setTimeout(() => setMoving(false), DICE_MS + (dice[0] + dice[1]) * STEP_MS)
     return () => clearTimeout(timer)
@@ -1125,6 +1093,8 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
     const notice = game?.bonus_notice
     if (!notice || notice.id === seenBonus.current) return
     seenBonus.current = notice.id
+    // Only a bonus from the roll that just played out on this screen; an old notice after a reconnect stays quiet.
+    if (notice.roll == null || notice.roll !== game.last_roll || rollKey(game) !== watchedRoll.current) return
     setBonus(notice)
   }, [game?.bonus_notice?.id])
   useEffect(() => {
@@ -1153,6 +1123,7 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
       : <>
         <div className="mp-match-title"><div className="mp-match-brand">
           <img src="/images/monopoly-logo.webp" alt="" width="44" height="46"/><h1>Kaban Monopoly</h1></div><div className="mp-inline">
+          <SoundToggle/>
           <button onClick={() => setRules(true)}>Правила</button>
           <button onClick={() => playing ? setConfirmLeave(true) : leave()}>Выйти</button>
         </div></div>
@@ -1189,9 +1160,9 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
             </ul>
             <div className="mp-camera"><CameraStrip/></div>
           </section>
-          <div className="mp-table">{showBonus && <div className="mp-bonus-toast" role="status">
-            <span aria-hidden="true">💰</span><b style={{color: COLORS[bonus.seat]}}>{game.players[bonus.seat]?.name}</b> +{money(bonus.amount)}<small>{bonus.text}</small></div>}
-            <Board key={game.id} game={moving ? {...game, active: shownActive} : game} selected={selected} onSelect={selectTile} moving={moving} controls={<>
+          <div className="mp-table">
+            <Board notice={showBonus && <div className="mp-bonus-toast" role="status">
+              <span aria-hidden="true">💰</span><b style={{color: COLORS[bonus.seat]}}>{game.players[bonus.seat]?.name}</b> +{money(bonus.amount)}<small>{bonus.text}</small></div>} key={game.id} game={moving ? {...game, active: shownActive} : game} selected={selected} onSelect={selectTile} moving={moving} controls={<>
             {moving && game.phase !== 'finished' ? <section className="mp-panel mp-action" role="status">
               <h2>Бросок кубиков…</h2>
               <p className="mp-action-hint">Фишка идёт по полю — решение появится, когда она встанет на клетку.</p>

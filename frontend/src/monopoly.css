@@ -616,7 +616,6 @@ body:has(.mp-live){overflow:hidden}
 .mp-players>li.has-cam .mp-player-balance{font-size:16px;color:#fff}
 .mp-players>li.has-cam .mp-player-card small{width:100%;color:#e6ece8;font-size:10px}
 .mp-players>li.has-cam .camera-tile-actions{z-index:2}
-.mp-bonus-toast{top:auto;bottom:52%}
 .mp-trade-balance{margin:4px 0;padding:8px 10px;border-radius:10px;background:#eef3e6;color:#24302a;font-size:13px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}
 .mp-trade-balance small{color:#5d6b62;width:100%}
 .mp-trade-balance span{width:100%;font-weight:700}
@@ -654,3 +653,27 @@ body:has(.mp-live){overflow:hidden}
 .mp-corner .mp-tile-pic{width:clamp(24px,7.6cqw,64px)}
 .mp-tile.is-mortgaged .mp-tile-pic{filter:grayscale(1);opacity:.6}
 @media(max-width:820px){.mp-tile-pic{width:clamp(11px,4.4cqw,22px)}}
+.mp-board-status .mp-bonus-toast{position:static;transform:none;padding:7px 14px;font-size:clamp(13px,1.4vw,18px);border-radius:12px}
+.mp-board-status .mp-bonus-toast{animation:mp-toast-inline 3.6s ease-out both;max-width:100%;white-space:normal;flex-wrap:wrap;justify-content:center}
+@keyframes mp-toast-inline{0%{opacity:0;transform:scale(.9)}10%{opacity:1;transform:none}85%{opacity:1}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.mp-board-status .mp-bonus-toast{animation:none}}
+/* 3D dice: a tilted table, cubes made of six faces and a core, soft contact shadows, the roller's hoof. */
+.mp-dice-3d{--s:clamp(30px,6.6cqw,56px)}
+.mp-dice-stage{position:relative;width:calc(var(--s) * 6.2);max-width:100%;height:calc(var(--s) * 2.2);perspective:calc(var(--s) * 13);perspective-origin:50% -30%}
+.mp-dice-table{position:absolute;left:50%;top:52%;width:0;height:0;transform-style:preserve-3d;transform:rotateX(46deg)}
+.mp-die3d,.mp-die-shadow{position:absolute;left:calc(var(--s) / -2);top:calc(var(--s) / -2);width:var(--s);height:var(--s)}
+.mp-die3d,.mp-cube{transform-style:preserve-3d}
+.mp-cube{position:absolute;inset:0}
+.mp-cube-face{position:absolute;inset:0;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);place-items:center;padding:14%;border-radius:19%;background:radial-gradient(circle at 32% 28%,#fffef9,#f1e9d4 62%,#ddd0b0);box-shadow:inset 0 0 0 1px #d2c4a0,inset 0 -3px 5px #c8b88f88,inset 0 2px 3px #fff;transform:var(--turn) translateZ(calc(var(--s) / 2));backface-visibility:hidden}
+.mp-cube-face i{width:72%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 40% 35%,#2d5446,#132a22);box-shadow:inset 0 1px 2px #000c,0 1px 0 #fff8}
+.mp-cube-face[data-value="1"] i{width:86%;background:radial-gradient(circle at 40% 35%,#d86a4f,#9b3a26)}
+.mp-cube-core{position:absolute;inset:5%;border-radius:14%;background:#cdbd96}
+.mp-cube-core.is-x{transform:rotateX(90deg)}
+.mp-cube-core.is-y{transform:rotateY(90deg)}
+.mp-die-shadow{border-radius:38%;background:radial-gradient(closest-side,#06130ecc 30%,#06130e00);filter:blur(2px);opacity:.85}
+.mp-throw-hand{position:absolute;z-index:2;left:calc(50% - var(--s) * 4.3);top:calc(50% - var(--s) * .2);width:calc(var(--s) * 2.7);overflow:visible;pointer-events:none;transform-origin:15% 85%;filter:drop-shadow(0 6px 8px #0007);opacity:0}
+.mp-dice-3d .mp-dice-sum{position:relative;z-index:3}
+.mp-dice-3d.is-rolling .mp-dice-sum{opacity:.7}
+.mp-live .mp-match-title .mp-sound-toggle{display:inline-grid;place-items:center;padding:0;width:40px}
+.mp-sound-toggle[aria-pressed="false"]{opacity:.7}
+@media(max-width:820px){.mp-dice-3d{--s:clamp(26px,8cqw,44px)}.mp-live .mp-match-title .mp-sound-toggle{width:34px}}

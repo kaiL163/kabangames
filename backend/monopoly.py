@@ -138,7 +138,7 @@ TURN_TIMES = (30, 60, 90)
 AWAY_AFTER = 2  # missed turns in a row before a bot covers for the player
 MAX_DEALS = 8
 # Must match the frontend board animation: dice tumble, then one hop per tile.
-DICE_SECONDS = 0.8
+DICE_SECONDS = 1.4
 STEP_SECONDS = 0.24
 
 
@@ -458,7 +458,7 @@ def advance(game, steps, now):
     if position >= len(BOARD):
         player['cash'] += START_BONUS
         log(game, f"{player['name']} проходит «Старт» и получает {money(START_BONUS)}.", important=True, tone='gain')
-        game['bonus_notice'] = dict(id=secrets.token_hex(6), seat=game['active'], amount=START_BONUS, text='за проход «Старта»')
+        game['bonus_notice'] = dict(id=secrets.token_hex(6), seat=game['active'], amount=START_BONUS, text='за проход «Старта»', roll=game.get('last_roll'))
     player['position'] = position % len(BOARD)
     key = str(player['position'])
     tile = BOARD[player['position']]
@@ -482,7 +482,7 @@ def advance(game, steps, now):
     elif kind == 'bonus':
         player['cash'] += BONUS
         log(game, f"{player['name']} получает премию {money(BONUS)}.", important=True, tone='gain')
-        game['bonus_notice'] = dict(id=secrets.token_hex(6), seat=game['active'], amount=BONUS, text='городская премия')
+        game['bonus_notice'] = dict(id=secrets.token_hex(6), seat=game['active'], amount=BONUS, text='городская премия', roll=game.get('last_roll'))
     elif kind == 'inspection':
         log(game, f"{player['name']} отправляется в тюрьму.", important=True, tone='jail')
         send_to_jail(game, player, now)
