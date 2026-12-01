@@ -503,3 +503,8 @@ body:has(.mp-live){overflow:hidden}
  .mp-live .mp-players .mp-player-card{gap:1px}
  .mp-players li .mp-player-balance,.mp-player-out{font-size:11px}
 }
+.mp-center-actions{max-height:64%;scrollbar-width:thin;scrollbar-color:#ffffff55 transparent}
+.mp-center-actions .mp-trade-offer{padding-block:8px}
+.mp-board-center .mp-center-actions .mp-trade-offer h2{font-size:clamp(13px,2.3cqw,19px)}
+.mp-center-actions .mp-trade-offer dl{margin:2px 0}
+.mp-center-actions .mp-trade-offer .mp-choice button{min-height:32px;padding-block:4px}

@@ -603,9 +603,11 @@ function TradeItems({game, cash, tiles}) {
   </span>
 }
 
-function TradeOffer({game, action, busy}) {
-  const {deal, legal} = game
+function TradeOffer({game, deal, action, busy, counter}) {
+  const {legal} = game
   const seller = game.me === deal.seller
+  const canAccept = legal.accept?.includes(deal.id)
+  const incomingDeal = legal.decline?.includes(deal.id)
   const other = game.players[seller ? deal.buyer : deal.seller].name
   const incoming = seller ? [deal.take_cash, deal.take_tiles] : [deal.give_cash, deal.give_tiles]
   const outgoing = seller ? [deal.give_cash, deal.give_tiles] : [deal.take_cash, deal.take_tiles]
@@ -616,19 +618,20 @@ function TradeOffer({game, action, busy}) {
       <div><dt>Ты отдаёшь</dt><dd><TradeItems game={game} cash={outgoing[0]} tiles={outgoing[1]}/></dd></div>
     </dl>
     {seller && <p className="mp-action-hint">Ждём ответа. Предложение можно отозвать.</p>}
-    {legal.decline && !legal.accept && <p className="mp-action-hint">Принять получится после покупки, аукциона или оплаты долга — и если у обоих хватает денег.</p>}
+    {incomingDeal && !canAccept && <p className="mp-action-hint">Принять получится после покупки, аукциона или оплаты долга — и если у обоих хватает денег.</p>}
     <div className="mp-choice">
-      {legal.decline && <><button className="mp-primary" disabled={busy || !legal.accept} onClick={() => action('accept')}>Принять</button>
-        <button disabled={busy} onClick={() => action('decline')}>Отклонить</button></>}
-      {legal.cancel && <button disabled={busy} onClick={() => action('cancel')}>Отозвать</button>}
+      {incomingDeal && <><button className="mp-primary" disabled={busy || !canAccept} onClick={() => action('accept', {deal_id:deal.id})}>Принять</button>
+        <button disabled={busy} onClick={() => counter(deal)}>Встречное</button>
+        <button disabled={busy} onClick={() => action('decline', {deal_id:deal.id})}>Отклонить</button></>}
+      {legal.cancel?.includes(deal.id) && <button disabled={busy} onClick={() => action('cancel', {deal_id:deal.id})}>Отозвать</button>}
     </div>
   </section>
 }
 
-function TradeComposer({game, partner, busy, action, close, error}) {
-  const [tiles, setTiles] = useState([])
-  const [give, setGive] = useState('')
-  const [take, setTake] = useState('')
+function TradeComposer({game, partner, busy, action, close, error, initial}) {
+  const [tiles, setTiles] = useState(() => initial ? [...initial.give_tiles, ...initial.take_tiles] : [])
+  const [give, setGive] = useState(initial?.give_cash ? String(initial.give_cash) : '')
+  const [take, setTake] = useState(initial?.take_cash ? String(initial.take_cash) : '')
   const mine = tiles.filter(id => game.assets[id]?.owner === game.me)
   const theirs = tiles.filter(id => game.assets[id]?.owner === partner)
   const toggle = index => setTiles(current => {
@@ -636,13 +639,17 @@ function TradeComposer({game, partner, busy, action, close, error}) {
     return current.includes(id) ? current.filter(tile => tile !== id) : [...current, id]
   })
   const canSend = game.legal.offer && !game.players[partner].eliminated
-  return <CaseDialog title={`Обмен с игроком ${game.players[partner].name}`} onClose={close} className="mp-trade-dialog">
+  return <CaseDialog title={`${initial ? 'Встречное предложение' : 'Обмен'} · ${game.players[partner].name}`} onClose={close} className="mp-trade-dialog">
     <form className="mp-form mp-trade-form" onSubmit={async event => {
       event.preventDefault()
       const accepted = await action('offer', {target:partner, give_tiles:mine, take_tiles:theirs,
         give_cash:Number(give), take_cash:Number(take)})
-      if (accepted) close()
+      if (accepted) {
+        if (initial?.replaces) await action('decline', {deal_id:initial.replaces})
+        close()
+      }
     }}>
+      {initial && <p className="mp-action-hint">Условия перевёрнуты из предложения соперника — поправь их и отправь. Исходное предложение будет отклонено.</p>}
       <div className="mp-form-pair">
         <label>Ты доплачиваешь · у тебя {money(game.players[game.me].cash)}<input type="number" min="0" max={game.players[game.me].cash} step="1"
           inputMode="numeric" placeholder="0" value={give} onChange={event => setGive(event.target.value)}/></label>
@@ -870,8 +877,19 @@ function Feed({game, busy, action}) {
   </section>
 }
 
+function useAttention(text) {
+  useEffect(() => {
+    if (!text) return
+    const base = document.title
+    document.title = `● ${text} · Монополия`
+    try {navigator.vibrate?.(120)} catch {}
+    return () => {document.title = base}
+  }, [text])
+}
+
 export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, busy, leave, error}) {
   const [selected, setSelected] = useState(null)
+  const [counterDeal, setCounterDeal] = useState(null)
   const [anchor, setAnchor] = useState(null)
   const [rules, setRules] = useState(false)
   const [playerMenu, setPlayerMenu] = useState(null)
@@ -915,7 +933,12 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
     return () => clearTimeout(timer)
   }, [lastRoll])
   const game = data?.monopoly
+  const live = game && !['lobby', 'finished'].includes(game.phase) && game.me !== null
+  const incomingDeals = live ? (game.deals || []).filter(deal => deal.buyer === game.me).length : 0
+  useAttention(!live ? null : game.legal?.bid ? 'Аукцион: твоя ставка' : game.active === game.me ? 'Твой ход'
+    : incomingDeals ? 'Предложение обмена' : null)
   if (!game) return <main className="mp-app"><p role="status">Подключаемся к партии…</p></main>
+  const online = Object.fromEntries([[data.host_name, true], ...(data.players || []).map(p => [p.name, p.connected !== false])])
   const action = (name, fields) => onAction({action:name, match_id:game.id, rev:game.rev, ...fields})
   const playing = game.me !== null && !game.players?.[game.me]?.eliminated && game.phase !== 'finished'
   return <main className={`mp-app${game.phase !== 'lobby' ? ' mp-live theme-keep' : ''}`}>
@@ -940,7 +963,8 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
                   <strong>{player.name}{game.me === seat ? ' · ты' : ''}</strong>
                   {player.eliminated ? <span className="mp-player-out"><span aria-hidden="true">☠</span> {player.resigned ? 'Сдался' : 'Банкрот'}</span>
                     : <span className="mp-player-balance">{money(game.phase === 'finished' ? player.worth : player.cash)}</span>}
-                  <small>{player.eliminated ? '' : player.detained ? 'В тюрьме' : player.resigned ? 'Заменён ботом' : player.bot ? 'Бот' : ''}</small>
+                  <small>{player.eliminated ? '' : [player.detained && 'В тюрьме', player.resigned ? 'Заменён ботом' : player.bot ? 'Бот'
+                    : player.away ? 'Отошёл · играет бот' : online[player.name] === false ? 'Не в сети' : ''].filter(Boolean).join(' · ')}</small>
                 </button>
                 {playerMenu === seat && <div className="mp-player-menu" role="group" aria-label={`Действия · ${player.name}`}>
                   <strong>{player.name}</strong>
@@ -959,13 +983,16 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
               <h2>Бросок кубиков…</h2>
               <p className="mp-action-hint">Фишка идёт по полю — решение появится, когда она встанет на клетку.</p>
             </section> : <Actions {...{game, busy, action, leave}}/>}
-            {game.deal && [game.deal.seller,game.deal.buyer].includes(game.me) && <TradeOffer {...{game, busy, action}}/>}
+            {(game.deals || []).map(deal => <TradeOffer key={deal.id} {...{game, deal, busy, action}} counter={item => setCounterDeal(item)}/>)}
           </>}>
             <Feed {...{game, busy, action}}/>
           </Board></div>
         </div>
         {partner !== null && game.phase !== 'finished' && <TradeComposer key={partner} {...{game, partner, busy, action, error}}
           close={() => setPartner(null)}/>}
+        {counterDeal && game.phase !== 'finished' && <TradeComposer key={counterDeal.id} {...{game, busy, action, error}} partner={counterDeal.seller}
+          initial={{give_tiles:counterDeal.take_tiles, take_tiles:counterDeal.give_tiles, give_cash:counterDeal.take_cash,
+            take_cash:counterDeal.give_cash, replaces:counterDeal.id}} close={() => setCounterDeal(null)}/>}
         {confirmSurrender && game.legal.surrender && <CaseDialog title="Сдаться?" onClose={() => setConfirmSurrender(false)} className="mp-dialog">
           <p>Ты выбываешь из партии. Деньги и объекты уйдут в банк, а если ты сейчас должен игроку — ему. Остальные продолжат игру.</p>
           <div className="mp-choice">
@@ -987,7 +1014,9 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
         }} close={() => setSelected(null)}/>}
         {rules && <CaseDialog title="Правила города" onClose={() => setRules(false)} className="mp-dialog">
           <p>Бросай два кубика. Дубль даёт следующий ход подряд, а третий дубль отправляет в тюрьму. Свободный объект можно купить или отправить на общий аукцион. Чужой объект требует аренду.</p>
-          <p>Собери группу, чтобы удвоить базовую аренду и открыть до трёх улучшений на каждом объекте. Открой меню другого игрока, чтобы предложить обмен.</p>
+          <p>Порядок ходов решает жребий. Собери группу, чтобы удвоить базовую аренду и открыть до трёх улучшений на каждом объекте.</p>
+          <p>Чтобы предложить обмен, нажми на карточку игрока. Предложения видят только двое участников сделки, переговоры могут идти между разными парами одновременно. На входящее предложение можно ответить встречным.</p>
+          <p>Если игрок два хода подряд не успевает по таймеру, за него временно ходит бот. Любое его действие возвращает управление.</p>
           <p>Если не хватает на платёж, продай имущество. При банкротстве кредитор получает оставшиеся активы. Побеждает последний действующий игрок или самый богатый к лимиту ходов. Равный капитал означает ничью.</p>
         </CaseDialog>}
       </>}

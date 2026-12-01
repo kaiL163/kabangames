@@ -515,6 +515,7 @@ class MonopolyAction(Credentials):
     target: int | None = Field(default=None, ge=0, le=3)
     price: int | None = Field(default=None, ge=0, le=100_000)
     text: str = Field(default='', max_length=300)
+    deal_id: str | None = Field(default=None, max_length=16)
 
 
 @app.post('/api/monopoly/action')

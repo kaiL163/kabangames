@@ -15,7 +15,8 @@ class MonopolyRulesTests(unittest.TestCase):
         }
         city.setup(self.room, {'seats': 2})
         self.game = self.room['monopoly']
-        city.start(self.room, 100)
+        with patch.object(city.random, 'shuffle', lambda items: None):
+            city.start(self.room, 100)
 
     def act(self, seat, action, **fields):
         city.move(self.game, seat, dict(action=action, **fields), 105)
@@ -173,8 +174,54 @@ class MonopolyRulesTests(unittest.TestCase):
         self.game['assets'] = {'3': {'owner': 0, 'level': 0}}
         self.act(0, 'offer', give_tiles=['3'], take_cash=100, target=1)
         self.act(0, 'surrender')
-        self.assertIsNone(self.game['deal'])
+        self.assertEqual(self.game['deals'], [])
         self.assertEqual(self.game['winners'], [1])
+
+    def test_several_private_deals_at_once(self):
+        self.room['players']['third'] = {'name': 'Third'}
+        self.room['ready']['third'] = True
+        city.setup(self.room, {'seats': 3})
+        self.game = self.room['monopoly']
+        with patch.object(city.random, 'shuffle', lambda items: None):
+            city.start(self.room, 100)
+        self.game['assets'] = {'1': {'owner': 0, 'level': 0}, '3': {'owner': 1, 'level': 0}, '6': {'owner': 2, 'level': 0}}
+        self.act(0, 'offer', give_tiles=['1'], take_cash=100, target=1)
+        self.act(2, 'offer', give_tiles=['6'], take_tiles=['3'], target=1)
+        self.act(0, 'offer', give_tiles=['1'], take_cash=150, target=1)
+        self.assertEqual(len(self.game['deals']), 2)
+        self.assertEqual(len(city.view(self.room, 'guest')['deals']), 2)
+        self.assertEqual(len(city.view(self.room, 'owner')['deals']), 1)
+        second = next(d for d in self.game['deals'] if d['seller'] == 2)
+        self.act(1, 'accept', deal_id=second['id'])
+        self.assertEqual((self.game['assets']['3']['owner'], self.game['assets']['6']['owner']), (2, 1))
+        first = self.game['deals'][0]
+        self.act(1, 'decline', deal_id=first['id'])
+        self.assertEqual(self.game['deals'], [])
+
+    def test_order_is_drawn_and_idle_player_gets_covered_by_bot(self):
+        orders = set()
+        for _ in range(20):
+            city.setup(self.room, {'seats': 2})
+            city.start(self.room, 100)
+            orders.add(self.room['monopoly']['players'][0]['name'])
+        self.assertEqual(orders, {'Owner', 'Guest'})
+        game = self.game = self.room['monopoly']
+        seat = game['active']
+        for turn in range(2):
+            game['deadline'] = 0
+            city.tick(game, 200 + turn)
+            game['active'], game['phase'], game['deadline'] = seat, 'roll', 0
+            game['turn'] += 1
+        self.assertTrue(game['players'][seat]['away'])
+        self.assertTrue(city.view(self.room, game['players'][seat]['token'])['players'][seat]['away'])
+        game['deadline'] = 10**12
+        game['next_bot'] = 0
+        game['moving_until'] = 0
+        self.assertTrue(city.bot_step(game))
+        game['active'], game['phase'] = seat, 'roll'
+        game['players'][seat]['detained'] = 0
+        city.move(game, seat, {'action': 'roll'}, 300)
+        self.assertFalse(game['players'][seat]['away'])
 
     def test_bot_party_reaches_end(self):
         self.assertTrue(monopoly_check())
@@ -192,13 +239,15 @@ class MonopolyRulesTests(unittest.TestCase):
         self.game.pop('board_version')
         self.game['players'][0]['position'] = 4
         self.game['assets'] = {'4': {'owner': 0, 'level': 2}}
+        self.game.pop('deals')
         self.game['deal'] = dict(seller=0, buyer=1, tile='4', price=80)
         city.restore(self.game)
         city.restore(self.game)
         # Unversioned saves use the original tile order: tile 4 is the 130 workshop, now at 6.
         self.assertEqual(self.game['players'][0]['position'], 6)
         self.assertEqual(self.game['assets'], {'6': {'owner': 0, 'level': 2}})
-        self.assertEqual(self.game['deal']['give_tiles'], ['6'])
+        self.assertEqual(self.game['deals'][0]['give_tiles'], ['6'])
+        self.assertNotIn('deal', self.game)
 
     def test_restoring_version_2_board(self):
         self.game['board_version'] = 2

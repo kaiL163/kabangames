@@ -126,7 +126,7 @@ class IslandRulesTests(unittest.TestCase):
             if game['active'] != 0:
                 break
         self.assertEqual(game['active'], 1)
-        self.assertIn('вышло время', ' '.join(game['log']))
+        self.assertIn('вышло время', ' '.join(island.log_for(game, 0)))
         self.assertGreater(game['deadline'], island.time.time() + 50)
 
     def test_full_bot_game_reaches_victory(self):

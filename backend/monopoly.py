@@ -90,6 +90,8 @@ CHANCE = {
     'release': ('Сохрани эту карту. Она пригодится для выхода из тюрьмы.', 0),
 }
 TURN_TIMES = (30, 60, 90)
+AWAY_AFTER = 2  # missed turns in a row before a bot covers for the player
+MAX_DEALS = 8
 # Must match the frontend board animation: dice tumble, then one hop per tile.
 DICE_SECONDS = 0.8
 STEP_SECONDS = 0.24
@@ -115,8 +117,22 @@ def humans(room):
     ]
 
 
+def deals(game):
+    """Open trade offers; several pairs of players may negotiate at once."""
+    if 'deals' not in game:
+        legacy = game.pop('deal', None)
+        game['deals'] = [dict(deal_terms(legacy), id=secrets.token_hex(6))] if legacy else []
+    return game['deals']
+
+
+def prune_deals(game):
+    game['deals'] = [deal for deal in deals(game) if valid_deal(game, deal)]
+
+
 def restore(game):
     if game.get('board_version') == 4:
+        if 'players' in game:
+            deals(game)
         return
     new_index = {old: new for new, old in enumerate(BOARD_ORDER)}
     prior = {2: PREVIOUS_ORDER, 3: VERSION_3_ORDER}.get(game.get('board_version'), range(len(BOARD_ORDER)))
@@ -127,11 +143,9 @@ def restore(game):
         game['assets'] = {str(index[int(tile)]): asset for tile, asset in game['assets'].items()}
     if game.get('auction'):
         game['auction']['tile'] = str(index[int(game['auction']['tile'])])
-    if game.get('deal'):
-        terms = deal_terms(game['deal'])
+    for deal in deals(game) if 'players' in game else []:
         for key in ('give_tiles', 'take_tiles'):
-            terms[key] = [str(index[int(tile)]) for tile in terms[key]]
-        game['deal'] = terms
+            deal[key] = [str(index[int(tile)]) for tile in deal[key]]
     game['board_version'] = 4
     settle_turn(game, time.time())
 
@@ -167,13 +181,15 @@ def start(room, now):
     ]
     players.extend(dict(token=None, name=f'Бот {index + 1}', avatar='monopoly', account=None, bot=True)
                    for index in range(game['bots']))
+    random.shuffle(players)  # the order of moves is drawn by lot
     for player in players:
-        player.update(cash=850 if fast else 1200, position=0, detained=0, eliminated=False, resigned=False)
+        player.update(cash=850 if fast else 1200, position=0, detained=0, eliminated=False, resigned=False, away=False, misses=0)
     game.update(players=players, assets={}, active=0, turn=1, dice=None, auction=None,
-                debt=None, deal=None, winners=[], doubles=0, next_bot=now + .8, max_turns=(12 if fast else 24) * len(players))
+                debt=None, deals=[], winners=[], doubles=0, next_bot=now + .8, max_turns=(12 if fast else 24) * len(players))
+    game.pop('deal', None)
     game['chance_deck'] = random.sample(list(CHANCE), len(CHANCE))
     phase(game, 'roll', now)
-    log(game, f"Партия началась. Первый ход — {players[0]['name']}.")
+    log(game, f"Жребий решил порядок ходов. Первым ходит {players[0]['name']}.", important=True)
 
 
 def seat_for(game, token):
@@ -201,7 +217,7 @@ def finish(game):
     richest = max((net_worth(game, seat) for seat in seats), default=None)
     game.update(phase='finished', deadline=None, finished_at=time.time(),
                 winners=[seat for seat in seats if net_worth(game, seat) == richest],
-                auction=None, debt=None, deal=None)
+                auction=None, debt=None, deals=[])
     winners = ', '.join(game['players'][i]['name'] for i in game['winners'])
     log(game, f'Партия закончена. Победители: {winners}.' if winners else 'Партия закончена без победителя.', important=True)
 
@@ -279,6 +295,7 @@ def eliminate(game, seat, creditor):
             else:
                 asset['owner'] = creditor
     player['eliminated'] = True
+    game['deals'] = [deal for deal in deals(game) if seat not in (deal['seller'], deal['buyer'])]
     if player.pop('release_card', False):
         chance_deck(game).append('release')
 
@@ -405,13 +422,13 @@ def allowed(game, seat):
         return {}
     player = game['players'][seat]
     stage = game['phase']
-    deal = game['deal']
-    choices = {'surrender': True, 'offer': deal is None and stage in ('roll', 'manage')}
-    if deal:
-        if seat == deal['buyer']:
-            choices.update(accept=stage in ('roll', 'manage') and valid_deal(game, deal), decline=True)
-        if seat == deal['seller']:
-            choices['cancel'] = True
+    choices = {'surrender': True, 'offer': stage in ('roll', 'manage')}
+    incoming = [deal for deal in deals(game) if deal['buyer'] == seat]
+    choices.update(
+        accept=[deal['id'] for deal in incoming if stage in ('roll', 'manage') and valid_deal(game, deal)],
+        decline=[deal['id'] for deal in incoming],
+        cancel=[deal['id'] for deal in deals(game) if deal['seller'] == seat],
+    )
     if stage == 'auction':
         if seat in challengers(game):
             choices.update(bid=minimum_bid(game['auction']), **{'pass': True})
@@ -458,10 +475,7 @@ def sell(game, tile, seat):
     spec = PROPERTIES[tile]
     price = (spec['price'] + asset['level'] * spec['upgrade']) // 2
     game['players'][seat]['cash'] += price
-    if game['deal']:
-        terms = deal_terms(game['deal'])
-        if tile in terms['give_tiles'] or tile in terms['take_tiles']:
-            game['deal'] = None
+    game['deals'] = [deal for deal in deals(game) if tile not in deal['give_tiles'] + deal['take_tiles']]
     log(game, f"{game['players'][seat]['name']} продаёт банку «{spec['name']}» за {price} ₭.")
 
 
@@ -472,8 +486,6 @@ def surrender(game, seat, now):
     eliminate(game, seat, creditor)
     game['players'][seat]['resigned'] = True
     log(game, f"{game['players'][seat]['name']} сдаётся.", important=True)
-    if game['deal'] and seat in (game['deal']['seller'], game['deal']['buyer']):
-        game['deal'] = None
     if current:
         game.update(auction=None, debt=None)
         next_turn(game, now)
@@ -491,12 +503,22 @@ def surrender(game, seat, now):
         settle_turn(game, now)
 
 
-def move(game, seat, body, now):
+def move(game, seat, body, now, *, auto=False):
     action = body['action']
     legal = allowed(game, seat)
     require(legal.get(action), 'Действие сейчас недоступно.')
     player = game['players'][seat]
+    if not auto and not player['bot']:
+        player['misses'] = 0
+        if player.get('away'):
+            player['away'] = False
+            log(game, f"{player['name']} вернулся к столу.", important=True)
     tile = body.get('tile')
+    deal = None
+    if action in ('accept', 'decline', 'cancel'):
+        wanted = body.get('deal_id') or legal[action][0]
+        require(wanted in legal[action], 'Это предложение уже недоступно.')
+        deal = next(item for item in deals(game) if item['id'] == wanted)
     if action in ('upgrade', 'sell'):
         require(tile in legal[action], 'Выбери доступный объект.')
     if action == 'roll':
@@ -552,29 +574,45 @@ def move(game, seat, body, now):
         take_cash = (body.get('price') or 0) if legacy else body.get('take_cash', 0)
         require(bool(give_tiles or take_tiles or give_cash or take_cash), 'Добавь деньги или улицы.')
         require(len(set(give_tiles)) == len(give_tiles) and len(set(take_tiles)) == len(take_tiles), 'Улица может участвовать в обмене только один раз.')
-        deal = dict(seller=seat, buyer=body.get('target'), give_tiles=give_tiles, take_tiles=take_tiles,
+        target = body.get('target')
+        require(target is not None and 0 <= target < len(game['players']), 'Выбери игрока.')
+        deal = dict(id=secrets.token_hex(6), seller=seat, buyer=target, give_tiles=give_tiles, take_tiles=take_tiles,
                     give_cash=give_cash, take_cash=take_cash)
         require(valid_deal(game, deal), 'Проверь владельцев улиц и балансы участников.')
-        game['deal'] = deal
-        log(game, f"{player['name']} предлагает обмен игроку {game['players'][deal['buyer']]['name']}.")
+        # One open offer per pair: a new one replaces the previous proposal to the same player.
+        game['deals'] = [item for item in deals(game) if not (item['seller'] == seat and item['buyer'] == target)]
+        require(len(game['deals']) < MAX_DEALS, 'Слишком много открытых предложений.')
+        game['deals'].append(deal)
+        log(game, f"{player['name']} предлагает обмен игроку {game['players'][target]['name']}.", important=True)
     elif action in ('accept', 'decline', 'cancel'):
-        deal = deal_terms(game['deal'])
+        game['deals'].remove(deal)
         if action == 'accept':
             transfer_cash(game, deal['seller'], deal['give_cash'] - deal['take_cash'], seat)
             for tile in deal['give_tiles']:
                 game['assets'][tile]['owner'] = seat
             for tile in deal['take_tiles']:
                 game['assets'][tile]['owner'] = deal['seller']
-            log(game, f"{player['name']} принимает сделку.", important=True)
+            log(game, f"Сделка: {game['players'][deal['seller']]['name']} и {player['name']} договорились.", important=True)
+        elif action == 'decline':
+            log(game, f"{player['name']} отклоняет предложение {game['players'][deal['seller']]['name']}.")
         else:
-            log(game, 'Предложение снято.')
-        game['deal'] = None
+            log(game, f"{player['name']} отзывает предложение.")
+    if game['phase'] != 'finished':
+        prune_deals(game)
 
 
 def tick(game, now):
     stage = game['phase']
     if stage in ('lobby', 'finished') or now < game['deadline']:
         return False
+    if stage != 'auction':
+        player = game['players'][game['active']]
+        if not player['bot'] and not player.get('away') and player.get('missed_turn') != game['turn']:
+            player['missed_turn'] = game['turn']
+            player['misses'] = player.get('misses', 0) + 1
+            if player['misses'] >= AWAY_AFTER:
+                player['away'] = True
+                log(game, f"{player['name']} не отвечает — пока за него ходит бот. Любое действие вернёт управление.", important=True)
     if stage == 'auction':
         resolve_auction(game, now, expired=True)
     elif stage == 'buy':
@@ -589,7 +627,7 @@ def tick(game, now):
         if player['cash'] < debt['amount']:
             bankrupt(game, now)
         else:
-            move(game, seat, {'action': 'pay'}, now)
+            move(game, seat, {'action': 'pay'}, now, auto=True)
     elif stage == 'roll':
         roll(game, now)
     else:
@@ -602,7 +640,7 @@ def bot_step(game, seats=None, *, paced=False):
     if game['phase'] in ('lobby', 'finished') or paced and now < max(game['next_bot'], game.get('moving_until', 0)):
         return False
     if seats is None:
-        seats = {i for i, player in enumerate(game['players']) if player['bot']}
+        seats = {i for i, player in enumerate(game['players']) if player['bot'] or player.get('away') and not player['eliminated']}
     active = game['active']
     for seat in sorted(seats, key=lambda seat: seat != active):
         legal = allowed(game, seat)
@@ -627,17 +665,17 @@ def bot_step(game, seats=None, *, paced=False):
             body = dict(action='pay')
         elif game['phase'] == 'debt' and seat == active and legal:
             body = dict(action='sell', tile=min(legal['sell'], key=lambda tile: PROPERTIES[tile]['price'])) if legal['sell'] else dict(action='bankrupt')
-        elif legal.get('decline'):
-            deal = deal_terms(game['deal'])
+        elif legal.get('decline') and player['bot']:
+            deal = next(item for item in deals(game) if item['id'] == legal['decline'][0])
             incoming = deal['give_cash'] + sum(PROPERTIES[tile]['price'] for tile in deal['give_tiles'])
             outgoing = deal['take_cash'] + sum(PROPERTIES[tile]['price'] for tile in deal['take_tiles'])
             good = outgoing <= incoming and cash + deal['give_cash'] - deal['take_cash'] >= 130
-            body = dict(action='accept' if legal['accept'] and good else 'decline')
+            body = dict(action='accept' if deal['id'] in legal['accept'] and good else 'decline', deal_id=deal['id'])
         elif legal.get('end'):
             upgrade = next((tile for tile in legal['upgrade'] if cash - PROPERTIES[tile]['upgrade'] >= 240), None)
             body = dict(action='upgrade', tile=upgrade) if upgrade else dict(action='end')
         if body:
-            move(game, seat, body, now)
+            move(game, seat, body, now, auto=True)
             game['rev'] += 1
             game['next_bot'] = now + .8
             return True
@@ -660,14 +698,15 @@ def view(room, token):
     result['feed'] = game.get('feed', game['chat'])
     if game['phase'] == 'lobby':
         return copy.deepcopy(result)
-    result.update({key: game[key] for key in ('turn', 'max_turns', 'active', 'dice', 'auction', 'debt', 'deal', 'winners', 'assets', 'deadline')})
+    result.update({key: game[key] for key in ('turn', 'max_turns', 'active', 'dice', 'auction', 'debt', 'winners', 'assets', 'deadline')})
     result.update(board=BOARD, groups=GROUPS, me=seat_for(game, token))
-    if game['deal']:
-        result['deal'] = deal_terms(game['deal'])
+    me = result['me']
+    # A proposal is private to the two players who negotiate it.
+    result['deals'] = [deal for deal in deals(game) if me is not None and me in (deal['seller'], deal['buyer'])]
     result.update(chance_notice=game.get('chance_notice'), bail=BAIL, last_roll=game.get('last_roll', game['turn']))
     result['players'] = [
         {key: player[key] for key in ('name', 'avatar', 'position', 'cash', 'eliminated', 'bot', 'resigned', 'detained')}
-        | {'worth': net_worth(game, seat)} for seat, player in enumerate(game['players'])
+        | {'worth': net_worth(game, seat), 'away': bool(player.get('away'))} for seat, player in enumerate(game['players'])
     ]
     result['legal'] = allowed(game, result['me'])
     return copy.deepcopy(result)
