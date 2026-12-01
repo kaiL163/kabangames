@@ -41,7 +41,7 @@ class BunkerTests(unittest.TestCase):
         party.action(self.room, 'host', 'reveal', 'profession')
         host = next(p for p in party.view(self.room, 'p1')['players'] if p['name'] == 'Аня')
         self.assertEqual(list(host['card']), ['profession'])
-        self.assertEqual(len(party.view(self.room, 'host')['me']['card']), 8)
+        self.assertEqual(len(party.view(self.room, 'host')['me']['card']), 10)
 
     def test_round_flow_with_tie_defense_and_revote(self):
         self.reveal_all()
@@ -72,15 +72,15 @@ class BunkerTests(unittest.TestCase):
         self.assertEqual(self.game['phase'], 'exile')
 
     def test_specials_swap_and_immunity(self):
-        self.game['special']['host'] = dict(id='swap_health', used=False)
+        self.game['special']['host'] = [dict(id='swap_health', used=False), dict(id='heal', used=False)]
         mine, theirs = self.game['cards']['host']['health'], self.game['cards']['p1']['health']
-        party.action(self.room, 'host', 'special', self.game['ids']['p1'])
+        party.action(self.room, 'host', 'special', '0:' + self.game['ids']['p1'])
         self.assertEqual((self.game['cards']['host']['health'], self.game['cards']['p1']['health']), (theirs, mine))
         self.assertIn('health', self.game['revealed']['p1'])
         with self.assertRaises(ValueError):
-            party.action(self.room, 'host', 'special', self.game['ids']['p1'])
-        self.game['special']['p2'] = dict(id='immunity', used=False)
-        party.action(self.room, 'p2', 'special')
+            party.action(self.room, 'host', 'special', '0:' + self.game['ids']['p1'])
+        self.game['special']['p2'] = [dict(id='immunity', used=False), dict(id='heal', used=False)]
+        party.action(self.room, 'p2', 'special', '0')
         self.game['phase'] = 'vote'
         with self.assertRaises(ValueError):
             party.action(self.room, 'host', 'vote', self.game['ids']['p2'])
@@ -96,7 +96,7 @@ class BunkerTests(unittest.TestCase):
         self.assertEqual(self.game['phase'], 'finished')
         self.assertEqual(len(self.game['alive']), 3)
         view = party.view(self.room, 'p1')
-        self.assertTrue(all(len(p['card']) == 8 for p in view['players']))
+        self.assertTrue(all(len(p['card']) == 10 for p in view['players']))
         self.assertEqual(len(view['result']['checks']), 4)
 
     def test_timer_reveals_for_slow_players(self):
@@ -104,6 +104,24 @@ class BunkerTests(unittest.TestCase):
             party.update(self.room)
         self.assertEqual(self.game['phase'], 'discuss')
         self.assertTrue(all('profession' in self.game['revealed'][t] for t in self.game['alive']))
+
+    def test_host_panel(self):
+        party.action(self.room, 'host', 'host_places', '+')
+        self.assertEqual((self.game['places'], sum(self.game['schedule'])), (4, 2))
+        with self.assertRaises(ValueError):
+            party.action(self.room, 'p1', 'host_places', '-')
+        party.action(self.room, 'host', 'host_timer', '15')
+        self.assertLessEqual(self.game['deadline'] - time.time(), 15)
+        old = self.game['catastrophe']['title']
+        party.action(self.room, 'host', 'host_catastrophe')
+        self.assertNotEqual(self.game['catastrophe']['title'], old)
+        party.action(self.room, 'host', 'host_reroll', self.game['ids']['p2'] + ':hobby')
+        party.action(self.room, 'host', 'host_vote')
+        self.assertEqual(self.game['phase'], 'vote')
+        party.action(self.room, 'host', 'host_no_exile')
+        self.assertEqual((self.game['phase'], self.game['round'], len(self.game['alive'])), ('reveal', 2, 6))
+        party.action(self.room, 'host', 'host_restart')
+        self.assertEqual(self.room['party']['round'], 1)
 
     def test_too_few_players(self):
         with self.assertRaises(ValueError):

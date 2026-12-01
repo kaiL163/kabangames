@@ -11,19 +11,24 @@ try:
 except ImportError:
     import bunker_cards as cards
 
-TRAITS = [('profession', 'Профессия'), ('biology', 'Биология'), ('health', 'Здоровье'), ('hobby', 'Хобби'),
-          ('phobia', 'Фобия'), ('character', 'Характер'), ('fact', 'Факт'), ('baggage', 'Багаж')]
+TRAITS = [('biology', 'Пол и возраст'), ('body', 'Телосложение'), ('character', 'Черта характера'),
+          ('profession', 'Профессия'), ('health', 'Здоровье'), ('hobby', 'Хобби'), ('phobia', 'Фобия'),
+          ('inventory', 'Крупный инвентарь'), ('baggage', 'Рюкзак'), ('fact', 'Доп. сведение')]
 TRAIT_KEYS = [key for key, _ in TRAITS]
+LABELS = dict(TRAITS)
 ROUNDS = 5
+PER_ROUND = 2  # ten traits over five rounds
+SPECIALS_EACH = 2
 MIN_PLAYERS, MAX_PLAYERS = 4, 16
-REVEAL_SECONDS = {1: 90}
-REVEAL_DEFAULT = 60
+REVEAL_SECONDS = {1: 120}
+REVEAL_DEFAULT = 90
 DISCUSS_SECONDS = 180
 VOTE_SECONDS = 60
 DEFENSE_SECONDS = 30  # per player in a tie
 EXILE_SECONDS = 12
 FEATURES = 5
 SPECIAL_PHASES = ('reveal', 'discuss', 'vote', 'defense', 'revote')
+HOST_TIMERS = (15, 30, 60)
 
 
 def players(room):
@@ -38,6 +43,10 @@ def years(age):
     return f'{age} лет'
 
 
+def places_word(n):
+    return 'место' if n % 10 == 1 and n % 100 != 11 else 'места' if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else 'мест'
+
+
 def deal_card(decks, key, values):
     if not decks.get(key):
         decks[key] = random.sample(range(len(values)), len(values))
@@ -45,19 +54,46 @@ def deal_card(decks, key, values):
 
 
 def biology():
-    gender = random.choice(['Мужчина', 'Женщина'])
+    woman = random.random() < .5
     age = random.choice([random.randint(18, 35), random.randint(18, 50), random.randint(25, 70), random.randint(60, 90)])
-    return dict(text=f'{gender}, {years(age)}', gender=gender, age=age)
+    stage = ('молодая' if woman else 'молодой') if age <= 30 else ('взрослая' if woman else 'взрослый') if age <= 55 \
+        else ('пожилая' if woman else 'пожилой') if age <= 75 else ('старая' if woman else 'старый')
+    gender = 'Женщина' if woman else 'Мужчина'
+    return dict(text=f'{gender}, {years(age)} ({stage})', gender=gender, age=age)
 
 
-def schedule(count, places):
-    """Kicks per round: zero in the first rounds, the rest spread so the last rounds are the hardest."""
-    kicks = count - places
+def new_trait(decks, key):
+    """A fresh card for one trait; also used when the host replaces a trait."""
+    if key == 'biology':
+        return biology()
+    if key == 'body':
+        return dict(text=f"{random.choice(cards.BODY)} (рост {random.randint(150, 205)} см)")
+    if key == 'profession':
+        name, tag = deal_card(decks, 'profession', cards.PROFESSIONS)
+        return dict(text=f'{name} ({random.choice(cards.LEVELS)})', tag=tag)
+    if key == 'health':
+        name, tag, degree = deal_card(decks, 'health', cards.HEALTH)
+        return dict(text=f'{name} ({random.choice(cards.DEGREES)})' if degree else name, tag=tag)
+    if key == 'hobby':
+        return dict(text=f"{deal_card(decks, 'hobby', cards.HOBBIES)} ({random.choice(cards.HOBBY_LEVELS)})")
+    source = {'character': cards.CHARACTERS, 'phobia': cards.PHOBIAS, 'inventory': cards.INVENTORY,
+              'baggage': cards.BAGGAGE, 'fact': cards.FACTS}[key]
+    return dict(text=deal_card(decks, key, source))
+
+
+def schedule(count, places, first=1):
+    """Kicks per round: none in round one, the rest spread so the last rounds are the hardest."""
     rounds = [0] * ROUNDS
-    voting = list(range(1, ROUNDS))  # round 1 is for getting to know each other
-    for index in range(kicks):
+    voting = list(range(max(1, first), ROUNDS))
+    for index in range(max(0, count - places)):
         rounds[voting[len(voting) - 1 - index % len(voting)]] += 1
     return rounds
+
+
+def catastrophe(exclude=None):
+    options = [item for item in cards.CATASTROPHES if item[0] != exclude]
+    title, text, outside = random.choice(options)
+    return dict(title=title, text=text, outside=outside, population=random.randint(8, 900) * 1_000_000 + random.randint(0, 999_999))
 
 
 def start(room, rounds=None):
@@ -65,45 +101,36 @@ def start(room, rounds=None):
     if not MIN_PLAYERS <= len(roster) <= MAX_PLAYERS:
         raise ValueError(f'Для «Бункера» нужно от {MIN_PLAYERS} до {MAX_PLAYERS} игроков')
     decks = {}
-    title, text, outside = random.choice(cards.CATASTROPHES)
     places = len(roster) // 2
     game = {
         'id': 'bunker', 'title': 'Бункер', 'instance': secrets.token_urlsafe(12), 'round': 1, 'total_rounds': ROUNDS,
         'scores': {}, 'eligible': roster, 'order': list(roster), 'alive': list(roster), 'decks': decks,
-        'ids': {token: secrets.token_urlsafe(8) for token in roster},
-        'catastrophe': dict(title=title, text=text, outside=outside),
-        'bunker': dict(size=random.randrange(40, 320, 10), time=random.choice(cards.BUNKER_TIMES),
-                       food=random.choice(cards.BUNKER_FOOD), features=random.sample(cards.BUNKER_FEATURES, FEATURES)),
+        'ids': {token: secrets.token_urlsafe(8) for token in roster}, 'catastrophe': catastrophe(),
+        'bunker': dict(size=random.randrange(40, 320, 4), time=random.choice(cards.BUNKER_TIMES), food=random.choice(cards.BUNKER_FOOD),
+                       about=f"Построен {years(random.choice(cards.BUNKER_AGES))} назад. {random.choice(cards.BUNKER_STATES)} "
+                             f"{random.choice(cards.BUNKER_PLACES)} {random.choice(cards.BUNKER_ROOMS)}",
+                       features=random.sample(cards.BUNKER_FEATURES, FEATURES)),
         'features_open': 1, 'places': places, 'schedule': schedule(len(roster), places), 'kicked': [],
         'cards': {}, 'revealed': {}, 'special': {}, 'votes': {}, 'candidates': None, 'immune': [], 'double': [],
         'log': [], 'chat': [], 'early': [], 'reveal_done': {}, 'winners': [],
     }
-    specials = random.sample(list(cards.SPECIALS), len(cards.SPECIALS))
-    for index, token in enumerate(roster):
-        profession, tag = deal_card(decks, 'profession', cards.PROFESSIONS)
-        health, health_tag = deal_card(decks, 'health', cards.HEALTH)
-        game['cards'][token] = dict(
-            profession=dict(text=profession, tag=tag),
-            biology=biology(), health=dict(text=health, tag=health_tag),
-            hobby=dict(text=deal_card(decks, 'hobby', cards.HOBBIES)), phobia=dict(text=deal_card(decks, 'phobia', cards.PHOBIAS)),
-            character=dict(text=deal_card(decks, 'character', cards.CHARACTERS)), fact=dict(text=deal_card(decks, 'fact', cards.FACTS)),
-            baggage=dict(text=deal_card(decks, 'baggage', cards.BAGGAGE)))
+    for token in roster:
+        game['cards'][token] = {key: new_trait(decks, key) for key in TRAIT_KEYS}
         game['revealed'][token] = []
-        game['special'][token] = dict(id=specials[index % len(specials)], used=False)
+        game['special'][token] = [dict(id=kind, used=False) for kind in random.sample(list(cards.SPECIALS), SPECIALS_EACH)]
         game['scores'][token] = dict(name=roster[token], score=0)
     room['party'] = game
-    note(game, f"Катастрофа: {title}. В бункере {places} {'место' if places == 1 else 'места' if places < 5 else 'мест'} на {len(roster)} человек.", 'alarm')
+    note(game, f"Катастрофа: {game['catastrophe']['title']}. В бункере {places} {places_word(places)} на {len(roster)} человек.", 'alarm')
     begin_reveal(game)
 
 
 def note(game, text, tone=None):
     game['log'].append(dict(id=secrets.token_hex(6), text=text, tone=tone))
-    del game['log'][:-60]
+    del game['log'][:-80]
 
 
 def required(game):
-    """Round 1: profession and one more trait. Later rounds: one trait."""
-    return 2 if game['round'] == 1 else 1
+    return PER_ROUND
 
 
 def begin_reveal(game):
@@ -112,25 +139,24 @@ def begin_reveal(game):
     game['features_open'] = max(game['features_open'], min(FEATURES, game['round']))
 
 
+def hidden_of(game, token):
+    return [trait for trait in TRAIT_KEYS if trait not in game['revealed'][token]]
+
+
 def reveal(game, token, key):
-    hidden = [trait for trait in TRAIT_KEYS if trait not in game['revealed'][token]]
+    hidden = hidden_of(game, token)
     if key not in hidden:
         raise ValueError('Эта характеристика уже открыта')
     if 'profession' in hidden and key != 'profession':
         raise ValueError('Сначала открой профессию')
     game['revealed'][token].append(key)
-    done = game['reveal_done'].get(token, 0) + 1
-    game['reveal_done'][token] = done
-    label = dict(TRAITS)[key]
-    note(game, f"{game['eligible'][token]} открывает «{label}»: {game['cards'][token][key]['text']}.", 'reveal')
+    game['reveal_done'][token] = game['reveal_done'].get(token, 0) + 1
+    note(game, f"{game['eligible'][token]} открывает «{LABELS[key]}»: {game['cards'][token][key]['text']}.", 'reveal')
 
 
 def auto_reveal(game):
     for token in game['alive']:
-        while game['reveal_done'].get(token, 0) < required(game):
-            hidden = [trait for trait in TRAIT_KEYS if trait not in game['revealed'][token]]
-            if not hidden:
-                break
+        while game['reveal_done'].get(token, 0) < required(game) and (hidden := hidden_of(game, token)):
             reveal(game, token, 'profession' if 'profession' in hidden else random.choice(hidden))
 
 
@@ -143,6 +169,10 @@ def begin_vote(game, candidates=None):
                 deadline=time.time() + VOTE_SECONDS)
 
 
+def start_discussion(game):
+    game.update(phase='discuss', early=[], deadline=time.time() + DISCUSS_SECONDS)
+
+
 def after_discussion(game):
     if kicks_left(game) > 0 and len(game['alive']) > game['places']:
         begin_vote(game)
@@ -151,7 +181,7 @@ def after_discussion(game):
 
 
 def next_round(game):
-    if game['round'] >= ROUNDS or len(game['alive']) <= game['places']:
+    if game['round'] >= ROUNDS or len(game['alive']) <= game['places'] and game['round'] > 1:
         finish(game)
         return
     game['round'] += 1
@@ -168,9 +198,7 @@ def tally(game):
 
 def close_vote(game):
     counts = tally(game)
-    pool = game['candidates'] or [token for token in game['alive'] if token not in game['immune']]
-    if not pool:
-        pool = list(game['alive'])
+    pool = game['candidates'] or [token for token in game['alive'] if token not in game['immune']] or list(game['alive'])
     if counts:
         best = max(counts.values())
         leaders = [token for token, value in counts.items() if value == best]
@@ -183,14 +211,13 @@ def close_vote(game):
         note(game, f'Ничья: {names}. Каждый получает слово в свою защиту, потом переголосование.', 'tie')
         game.update(phase='defense', candidates=leaders, votes={}, deadline=time.time() + DEFENSE_SECONDS * len(leaders))
     else:
-        chosen = random.choice(leaders)
-        note(game, f'Снова ничья — решает жребий.', 'tie')
-        exile(game, chosen, counts)
+        note(game, 'Снова ничья — решает жребий.', 'tie')
+        exile(game, random.choice(leaders), counts)
 
 
 def exile(game, token, counts):
     game['alive'].remove(token)
-    game['schedule'][game['round'] - 1] -= 1
+    game['schedule'][game['round'] - 1] = max(0, kicks_left(game) - 1)
     votes = counts.get(token, 0)
     game['kicked'].append(dict(token=token, round=game['round'], votes=votes))
     note(game, f"{game['eligible'][token]} остаётся за дверью бункера ({votes} {'голос' if votes == 1 else 'голоса' if 1 < votes < 5 else 'голосов'}).", 'out')
@@ -243,7 +270,7 @@ def update(room):
     phase = game['phase']
     if phase == 'reveal':
         auto_reveal(game)
-        game.update(phase='discuss', early=[], deadline=time.time() + DISCUSS_SECONDS)
+        start_discussion(game)
     elif phase == 'discuss':
         after_discussion(game)
     elif phase in ('vote', 'revote'):
@@ -255,24 +282,29 @@ def update(room):
 
 
 def reveal_finished(game):
-    if all(game['reveal_done'].get(token, 0) >= required(game) for token in game['alive']):
-        game.update(phase='discuss', early=[], deadline=time.time() + DISCUSS_SECONDS)
+    if all(game['reveal_done'].get(token, 0) >= required(game) or not hidden_of(game, token) for token in game['alive']):
+        start_discussion(game)
 
 
-def target_of(game, value):
+def target_of(game, value, alive=True):
     target = next((token for token, pid in game['ids'].items() if pid == value), None)
-    if target is None or target not in game['alive']:
+    if target is None or alive and target not in game['alive']:
         raise ValueError('Выбери игрока, который ещё в игре')
     return target
 
 
 def use_special(game, token, value):
-    special = game['special'][token]
+    """value is «index» or «index:player id» — which of the two special cards and on whom."""
+    index, _, target_id = (value or '0').partition(':')
+    try:
+        special = game['special'][token][int(index)]
+    except (ValueError, IndexError):
+        raise ValueError('Такой особой карты нет')
     if special['used']:
-        raise ValueError('Особая карта уже использована')
+        raise ValueError('Эта особая карта уже сыграна')
     kind = special['id']
     name, _, needs_target = cards.SPECIALS[kind]
-    target = target_of(game, value) if needs_target else None
+    target = target_of(game, target_id) if needs_target else None
     me = game['eligible'][token]
     phase = game['phase']
     if kind in ('double_vote', 'revote') and phase not in ('vote', 'revote'):
@@ -292,35 +324,100 @@ def use_special(game, token, value):
         for who in (token, target):
             if key not in game['revealed'][who]:
                 game['revealed'][who].append(key)
-        text = (f"{me} играет «{name}» с игроком {game['eligible'][target]}: теперь у {me} — {mine[key]['text']}, "
-                f"у {game['eligible'][target]} — {theirs[key]['text']}.")
+        other = game['eligible'][target]
+        text = f"{me} играет «{name}» с игроком {other}: теперь у {me} — {mine[key]['text']}, у {other} — {theirs[key]['text']}."
     elif kind == 'expose':
-        hidden = [trait for trait in TRAIT_KEYS if trait not in game['revealed'][target]]
+        hidden = hidden_of(game, target)
         if not hidden:
             raise ValueError('У этого игрока всё уже открыто')
         key = random.choice(hidden)
         game['revealed'][target].append(key)
-        text = f"{me} играет «{name}»: у {game['eligible'][target]} открыто «{dict(TRAITS)[key]}» — {game['cards'][target][key]['text']}."
+        text = f"{me} играет «{name}»: у {game['eligible'][target]} открыто «{LABELS[key]}» — {game['cards'][target][key]['text']}."
     elif kind == 'heal':
         game['cards'][target]['health'] = dict(text='Полностью здоров', tag=None)
         if 'health' not in game['revealed'][target]:
             game['revealed'][target].append('health')
         text = f"{me} играет «{name}»: {game['eligible'][target]} теперь полностью здоров."
     elif kind == 'new_profession':
-        profession, tag = deal_card(game['decks'], 'profession', cards.PROFESSIONS)
-        game['cards'][token]['profession'] = dict(text=profession, tag=tag)
+        game['cards'][token]['profession'] = new_trait(game['decks'], 'profession')
         shown = 'profession' in game['revealed'][token]
-        text = f"{me} играет «{name}»" + (f': новая профессия — {profession}.' if shown else ' и меняет профессию.')
+        text = f"{me} играет «{name}»" + (f": новая профессия — {game['cards'][token]['profession']['text']}." if shown else ' и меняет профессию.')
     elif kind == 'revote':
         begin_vote(game, game['candidates'] if phase == 'revote' else None)
         text = f'{me} играет «{name}»: голосование начинается заново.'
-    elif kind == 'bunker_scout':
+    else:  # bunker_scout
         if game['features_open'] >= FEATURES:
             raise ValueError('Все особенности бункера уже известны')
         game['features_open'] += 1
         text = f"{me} играет «{name}»: в бункере есть {game['bunker']['features'][game['features_open'] - 1].lower()}."
     special['used'] = True
     note(game, text, 'special')
+
+
+def reschedule(game):
+    """After the host changes the number of places, spread the remaining kicks over the rounds still to come."""
+    rest = max(0, len(game['alive']) - game['places'])
+    current = game['round'] - 1
+    open_now = game['phase'] in ('vote', 'revote', 'defense') or game['phase'] in ('reveal', 'discuss') and game['round'] > 1
+    rounds = list(range(current if open_now else current + 1, ROUNDS)) or [current]
+    plan = [game['schedule'][i] if i < current else 0 for i in range(ROUNDS)]
+    for index in range(rest):
+        plan[rounds[len(rounds) - 1 - index % len(rounds)]] += 1
+    game['schedule'] = plan
+
+
+def host_action(room, game, kind, value):
+    now = time.time()
+    if kind == 'host_timer':
+        seconds = int(value) if str(value).isdigit() else 0
+        if seconds not in HOST_TIMERS or game.get('deadline') is None:
+            raise ValueError('Таймер: 15, 30 или 60 секунд')
+        game['deadline'] = now + seconds
+        note(game, f'Ведущий ставит таймер на {seconds} секунд.', 'host')
+    elif kind == 'host_vote':
+        if game['phase'] not in ('reveal', 'discuss'):
+            raise ValueError('Голосование начинается после раскрытия и обсуждения')
+        if game['phase'] == 'reveal':
+            auto_reveal(game)
+        if game['schedule'][game['round'] - 1] == 0:
+            game['schedule'][game['round'] - 1] = 1
+            later = next((i for i in range(ROUNDS - 1, game['round'] - 1, -1) if game['schedule'][i] > 0), None)
+            if later is not None:
+                game['schedule'][later] -= 1
+        begin_vote(game)
+        note(game, 'Ведущий начинает голосование.', 'host')
+    elif kind == 'host_no_exile':
+        if game['phase'] not in ('vote', 'revote', 'defense', 'discuss', 'reveal'):
+            raise ValueError('Сейчас нечего завершать')
+        if game['phase'] == 'reveal':
+            auto_reveal(game)
+        game['schedule'][game['round'] - 1] = 0
+        note(game, 'Ведущий завершает круг без изгнания.', 'host')
+        next_round(game)
+    elif kind == 'host_places':
+        step = 1 if value == '+' else -1
+        places = game['places'] + step
+        if not 1 <= places < len(game['eligible']):
+            raise ValueError('Мест должно быть от 1 до числа игроков минус один')
+        game['places'] = places
+        reschedule(game)
+        note(game, f'Ведущий меняет число мест: теперь в бункере {places} {places_word(places)}.', 'host')
+    elif kind == 'host_catastrophe':
+        game['catastrophe'] = catastrophe(game['catastrophe']['title'])
+        note(game, f"Ведущий меняет катастрофу: {game['catastrophe']['title']}.", 'alarm')
+    elif kind == 'host_reroll':
+        pid, _, key = value.partition(':')
+        target = target_of(game, pid, alive=False)
+        if key not in TRAIT_KEYS:
+            raise ValueError('Выбери характеристику')
+        game['cards'][target][key] = new_trait(game['decks'], key)
+        shown = key in game['revealed'][target]
+        note(game, f"Ведущий меняет «{LABELS[key]}» игроку {game['eligible'][target]}" +
+             (f": теперь — {game['cards'][target][key]['text']}." if shown else '.'), 'host')
+    elif kind == 'host_restart':
+        start(room)
+    else:
+        raise ValueError('Неизвестное действие ведущего')
 
 
 def action(room, token, kind, value=''):
@@ -336,7 +433,17 @@ def action(room, token, kind, value=''):
         game['chat'].append(dict(id=secrets.token_hex(6), name=game['eligible'][token], text=text))
         del game['chat'][:-100]
         return
-    if token not in game['alive'] and kind != 'skip':
+    if kind.startswith('host_'):
+        if token != room['host']:
+            raise ValueError('Это может только ведущий')
+        if phase == 'finished' and kind != 'host_restart':
+            raise ValueError('Игра окончена — можно начать заново')
+        host_action(room, game, kind, value)
+        return
+    if kind == 'skip' and token == room['host']:
+        next_from_host(room)
+        return
+    if token not in game['alive']:
         raise ValueError('Ты уже за дверью бункера — можно смотреть и общаться в чате')
     if kind == 'reveal' and phase == 'reveal':
         if game['reveal_done'].get(token, 0) >= required(game):
@@ -369,10 +476,6 @@ def action(room, token, kind, value=''):
         if set(game['alive']) <= set(game['votes']):
             close_vote(game)
         return
-    if kind == 'skip' and token == room['host']:
-        game['deadline'] = time.time() - 1
-        update(room)
-        return
     raise ValueError('Сейчас это действие недоступно')
 
 
@@ -385,9 +488,9 @@ def next_from_host(room):
     update(room)
 
 
-def public_card(game, token, full):
-    shown = TRAIT_KEYS if full else game['revealed'][token]
-    return {key: game['cards'][token][key]['text'] for key in shown}
+def specials_view(game, who, full):
+    return [dict(name=cards.SPECIALS[item['id']][0], text=cards.SPECIALS[item['id']][1]) if item['used'] or full else None
+            for item in game['special'][who]]
 
 
 def view(room, token):
@@ -396,39 +499,40 @@ def view(room, token):
     phase = game['phase']
     over = phase == 'finished'
     counts = tally(game) if phase in ('vote', 'revote') else {}
+    bunker = game['bunker']
     result = {
         'game_id': 'bunker', 'title': 'Бункер', 'instance': game['instance'], 'round': game['round'], 'total': ROUNDS,
         'phase': phase, 'eligible': token in game['eligible'], 'alive': token in game['alive'],
         'remaining': None if game.get('deadline') is None else max(0, int(game['deadline'] - time.time() + .999)),
         'catastrophe': game['catastrophe'],
-        'bunker': {**{key: game['bunker'][key] for key in ('size', 'time', 'food')},
-                   'features': game['bunker']['features'][:FEATURES if over else game['features_open']], 'hidden': 0 if over else FEATURES - game['features_open']},
-        'places': game['places'], 'inside': len(game['alive']), 'kicks_round': max(0, kicks_left(game)),
+        'bunker': {**{key: bunker.get(key, '') for key in ('size', 'time', 'food', 'about')},
+                   'features': bunker['features'][:FEATURES if over else game['features_open']], 'hidden': 0 if over else FEATURES - game['features_open']},
+        'places': game['places'], 'inside': len(game['alive']), 'total_players': len(game['eligible']), 'kicks_round': max(0, kicks_left(game)),
         'traits': [dict(key=key, label=label) for key, label in TRAITS],
         'required': required(game), 'done': game['reveal_done'].get(token, 0),
         'early': len(game['early']), 'early_needed': len(game['alive']) // 2 + 1, 'my_early': token in game['early'],
         'votes_count': len([voter for voter in game['votes'] if voter in game['alive']]),
         'my_vote': game['ids'].get(game['votes'].get(token)), 'candidates': [game['ids'][t] for t in game['candidates'] or []],
-        'log': game['log'], 'chat': game['chat'], 'host': token == room['host'],
+        'log': game['log'], 'chat': game['chat'], 'host': token == room['host'], 'host_timers': list(HOST_TIMERS),
         'exiled': game['eligible'].get(game.get('exiled')) if phase == 'exile' else None,
         'scores': sorted(game['scores'].values(), key=lambda value: -value['score']),
     }
     result['players'] = [dict(
-        id=game['ids'][who], name=game['eligible'][who], me=who == token, alive=who in game['alive'],
-        card=public_card(game, who, over), revealed=len(game['revealed'][who]),
+        id=game['ids'][who], number=index + 1, name=game['eligible'][who], me=who == token, alive=who in game['alive'],
+        card={key: game['cards'][who][key]['text'] for key in (TRAIT_KEYS if over else game['revealed'][who])},
+        revealed=len(game['revealed'][who]),
         done=game['reveal_done'].get(who, 0) >= required(game) if phase == 'reveal' else None,
         voted=who in game['votes'] if phase in ('vote', 'revote') else None,
         votes=counts.get(who, 0), immune=who in game['immune'], double=who in game['double'],
-        special=(cards.SPECIALS[game['special'][who]['id']][0] if game['special'][who]['used'] or over else None),
+        specials=specials_view(game, who, over),
         kicked_round=next((item['round'] for item in game['kicked'] if item['token'] == who), None),
-    ) for who in game['order']]
+    ) for index, who in enumerate(game['order'])]
     if token in game['eligible']:
-        special = game['special'][token]
-        name, text, needs_target = cards.SPECIALS[special['id']]
         result['me'] = dict(
             card=[dict(key=key, label=label, text=game['cards'][token][key]['text'], open=key in game['revealed'][token]) for key, label in TRAITS],
-            special=dict(name=name, text=text, target=needs_target, used=special['used'],
-                         timing='vote' if special['id'] in ('double_vote', 'revote') else 'any'))
+            specials=[dict(index=i, name=cards.SPECIALS[item['id']][0], text=cards.SPECIALS[item['id']][1], target=cards.SPECIALS[item['id']][2],
+                           used=item['used'], timing='vote' if item['id'] in ('double_vote', 'revote') else 'any', heal=item['id'] == 'heal')
+                      for i, item in enumerate(game['special'][token])])
     if over:
         result['result'] = game['result']
         result['survivors'] = [game['eligible'][who] for who in game['alive']]

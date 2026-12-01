@@ -108,7 +108,7 @@ def bunker_check():
     for _ in range(400):
         if game['phase'] == 'finished':
             check(len(game['alive']) == game['places'], 'В бункере осталось неверное число игроков.')
-            check(all(len(p['card']) == 8 for p in party.view(room, 'bot1')['players']), 'В финале открыты не все карты.')
+            check(all(len(p['card']) == len(bunker_game.TRAIT_KEYS) for p in party.view(room, 'bot1')['players']), 'В финале открыты не все карты.')
             return 'Семь игроков · раскрытие, голосования и итог бункера'
         alive = list(game['alive'])
         if game['phase'] == 'reveal':
