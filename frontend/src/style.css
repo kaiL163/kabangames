@@ -146,3 +146,7 @@ body.camera-dock-active .page-shell,body.camera-dock-active .game-page,body.came
 .facts-form>div{padding:12px 14px;border-radius:14px;background:#f1f2ea;transition:background .2s}.facts-form>div.is-lie{background:#f7e3da}
 .facts-form .facts-lie{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;font-weight:600}
 .facts-ready ol{margin:0 0 16px;padding-left:22px;line-height:1.9}.facts-ready li.is-lie{color:#ad4e3a}
+/* A folded camera panel is only the round camera icon, wherever the panel is placed. */
+.camera-publisher.camera-tools.is-folded{width:fit-content!important;max-width:none!important;min-width:0;padding:0;border-radius:14px}
+.camera-tools.is-folded .camera-unfold .my-camera-icon{display:grid!important}
+.camera-tools .camera-fold{display:grid;place-items:center;width:32px;height:32px;padding:0}
