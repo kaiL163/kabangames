@@ -157,6 +157,7 @@ for mode in ('boss','domination'):GAME_MODES[mode]={'party':False,'standalone':T
 GAME_MODES['codenames'] = {'party': False, 'standalone': True}
 GAME_MODES['colonist'] = {'party': False, 'standalone': True}
 GAME_MODES['monopoly'] = {'party': False, 'standalone': True}
+GAME_MODES['bunker'] = {'party': False, 'standalone': True}
 
 class MonopolySettings(BaseModel):
     title: str = Field(min_length=1, max_length=42)
