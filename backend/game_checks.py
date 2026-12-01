@@ -188,7 +188,7 @@ def tabletop_check(mode):
         detail = 'Три обмена · готовность, тайные роли и победа'
     else:
         for _ in range(5):
-            check(not tabletop.view(room, 'host')['countries'], 'Ведущий получил сводку до третьего этапа.')
+            check(len(tabletop.view(room, 'host')['countries']) == 2 and not tabletop.view(room, 'host')['can_report'], 'Ведущий не видит страны в реальном времени.')
             act('bot1', 'done')
             act('bot2', 'done')
             act('host', 'advance')

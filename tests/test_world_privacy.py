@@ -21,14 +21,18 @@ class WorldPrivacyTests(unittest.TestCase):
    g['phase']=phase;g['deadline']=None
    for i in range(3):
     data=tt.view(r,f'p{i}');self.assertEqual([t['id'] for t in data['countries']],[str(i)])
-    self.assertTrue(all(set(t)=={'id','name'} for t in data['directory']))
+    self.assertTrue(all(set(t)==({'id','name'} if phase=='dev' else {'id','name','players'}) for t in data['directory']))
+    self.assertNotIn('stats',data)
     if i!=1:self.assertNotIn('987654',json.dumps(data))
    self.assertEqual(tt.view(r,'observer')['countries'],[])
- def test_gm_receives_statistics_only_in_third_phase(self):
+ def test_gm_follows_every_country_live(self):
   r=self.setup();g=r['tabletop']
-  for phase in ('dev','talk','finished'):
-   g['phase']=phase;g['deadline']=None;self.assertEqual(tt.view(r,'gm')['countries'],[])
-  g['phase']='review';v=tt.view(r,'gm');self.assertTrue(v['can_report']);self.assertEqual(len(v['countries']),3)
+  for phase in ('dev','talk','review','finished'):
+   g['phase']=phase;g['deadline']=None;v=tt.view(r,'gm')
+   self.assertEqual(len(v['countries']),3);self.assertEqual(v['can_report'],phase=='review');self.assertIn('stats',v)
+ def test_players_see_who_plays_from_the_second_phase(self):
+  r=self.setup();self.assertNotIn('players',tt.view(r,'p0')['directory'][1])
+  self.talk(r);self.assertEqual(tt.view(r,'p0')['directory'][1]['players'],['Игрок 1'])
  def test_host_cannot_play_a_country(self):
   r={'host':'gm','host_name':'GM','players':{}};tt.setup(r,'domination')
   self.assertEqual(r['tabletop']['members']['gm']['team'],'gm')
@@ -43,16 +47,14 @@ class WorldPrivacyTests(unittest.TestCase):
   self.action(r,'p0','chat',text='Секрет страны');tt.transfer_host(r,'newgm')
   r['players']['gm']={'name':'Прежний ведущий'};r['players'].pop('newgm');r['host']='newgm';r['host_name']='Новый ведущий'
   self.assertNotIn('gm',r['tabletop']['members'])
-  self.assertTrue(tt.view(r,'newgm')['is_gm']);self.assertEqual(tt.view(r,'newgm')['countries'],[])
-  self.action(r,'newgm','advance');self.action(r,'newgm','advance')
-  self.assertEqual(len(tt.view(r,'newgm')['countries']),3)
-  self.assertEqual(tt.view(r,'newgm')['messages'],[])
-  self.assertEqual(tt.view(r,'gm')['countries'],[])
+  self.assertTrue(tt.view(r,'newgm')['is_gm']);self.assertEqual(len(tt.view(r,'newgm')['countries']),3)
+  self.assertEqual(tt.view(r,'gm')['countries'],[]);self.assertEqual(tt.view(r,'gm')['messages'],[])
  def test_invitation_and_messages_are_private_to_two_countries(self):
   r=self.setup();self.talk(r);self.action(r,'p0','negotiate',target='1')
   n=tt.view(r,'p1')['negotiations'][0]
   self.assertNotIn('room',n);self.assertNotIn('password',n)
-  self.assertEqual(tt.view(r,'p2')['negotiations'],[]);self.assertEqual(tt.view(r,'gm')['negotiations'],[])
+  self.assertEqual(tt.view(r,'p2')['negotiations'],[])
+  self.assertEqual([(x['a'],x['b']) for x in tt.view(r,'gm')['negotiations']],[('0','1')]);self.assertNotIn('password',json.dumps(tt.view(r,'gm')['negotiations']))
   with self.assertRaises(ValueError):self.action(r,'p0','chat',target='1',text='premature')
   with self.assertRaises(ValueError):self.action(r,'p2','accept',negotiation=n['id'])
   self.action(r,'p1','accept',negotiation=n['id']);self.action(r,'p0','chat',target='1',text='Секретный договор')
@@ -64,11 +66,12 @@ class WorldPrivacyTests(unittest.TestCase):
   with self.assertRaises(ValueError):self.action(r,'p0','chat',target='1',text='after close')
  def test_no_global_country_chat(self):
   r=self.setup();self.action(r,'p0','chat',team='all',text='Only our country')
-  for token in ('p1','p2','gm'):self.assertEqual(tt.view(r,token)['messages'],[])
+  for token in ('p1','p2'):self.assertEqual(tt.view(r,token)['messages'],[])
  def test_actions_are_not_published_in_other_countries_logs(self):
   r=self.setup();self.action(r,'p0','research')
   self.assertIn('разработка',tt.view(r,'p0')['log'][-1]['text'])
-  for token in ('p1','p2','gm'):self.assertNotIn('разработка',json.dumps(tt.view(r,token)['log'],ensure_ascii=False))
+  for token in ('p1','p2'):self.assertNotIn('разработка',json.dumps(tt.view(r,token)['log'],ensure_ascii=False))
+  self.assertIn('США: разработка',json.dumps(tt.view(r,'gm')['log'],ensure_ascii=False))
  def test_voice_channels_only_exist_in_voice_mode(self):
   r=self.setup();self.assertEqual(tt.view(r,'p0')['voice_channels'],[])
   r=self.setup(True);self.assertEqual(len(tt.view(r,'p0')['voice_channels']),1)
@@ -110,5 +113,32 @@ class WorldPrivacyTests(unittest.TestCase):
   target['cities'][0]['destroyed']=True
   self.action(r,'p0','attack',target='1',city='0');self.assertEqual(attacker['nukes'],1)
   self.assertNotIn('shield',json.dumps(tt.view(r,'p0')['directory']))
+
+ def test_gm_can_join_a_country_chat(self):
+  r=self.setup();self.action(r,'gm','chat',target='1',text='Интерактив: загадка')
+  self.assertEqual(tt.view(r,'p1')['messages'][0]['text'],'Интерактив: загадка')
+  for token in ('p0','p2'):self.assertEqual(tt.view(r,token)['messages'],[])
+  self.action(r,'p1','chat',text='Ответ');self.assertEqual(len(tt.view(r,'gm')['messages']),2)
+  with self.assertRaises(ValueError):self.action(r,'p0','present',screen='eco')
+ def test_gm_voice_can_enter_every_country(self):
+  r=self.setup(True);labels=[c['label'] for c in tt.view(r,'gm')['voice_channels']]
+  self.assertEqual(len(labels),3);self.assertEqual(tt.view(r,'gm')['voice_channels'][1]['password'],tt.view(r,'p1')['voice_channels'][0]['password'])
+ def test_ecology_and_round_report_follow_actions(self):
+  r=self.setup();g=r['tabletop'];tt.team(g,'0').update(money=5000,nukes=2);tt.team(g,'1')['cities'][2]['shield']=True
+  self.action(r,'p0','attack',target='1',city='0');self.action(r,'p0','attack',target='1',city='2')
+  self.action(r,'p1','eco');self.action(r,'p2','invest',city='0');self.action(r,'p2','invest',city='0')
+  stats=tt.view(r,'gm')['stats'];self.assertEqual(stats['eco'],80-10-4+4-2)
+  self.assertEqual([a['result'] for a in stats['attacks']],['destroyed','shield'])
+  self.assertEqual(stats['built'],[{'country_name':tt.team(g,'2')['name'],'city':'Столица','levels':2}])
+  shares={x['id']:x for x in stats['shares']};self.assertEqual(shares['0']['harm_pct'],88);self.assertEqual(shares['1']['care_pct'],100)
+  self.talk(r);self.action(r,'gm','advance');self.assertEqual(g['eco_history'][-1],{'round':1,'eco':68})
+ def test_gm_shows_ecology_or_only_cities_to_players(self):
+  r=self.setup();g=r['tabletop'];tt.team(g,'1')['money']=987654
+  self.talk(r);self.action(r,'gm','advance');self.assertIsNone(tt.view(r,'p0')['screen'])
+  self.action(r,'gm','present',screen='cities');screen=tt.view(r,'p0')['screen']
+  self.assertEqual(screen['kind'],'cities');self.assertEqual(len(screen['countries']),3)
+  dump=json.dumps(screen);self.assertNotIn('987654',dump);self.assertNotIn('shield',dump);self.assertNotIn('nukes',dump)
+  self.action(r,'gm','present',screen='eco');self.assertEqual(tt.view(r,'p2')['screen']['kind'],'eco');self.assertNotIn('987654',json.dumps(tt.view(r,'p2')))
+  self.action(r,'gm','advance');self.assertIsNone(tt.view(r,'p0')['screen'])
 
 if __name__=='__main__':unittest.main()

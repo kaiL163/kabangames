@@ -8,6 +8,11 @@ COUNTRIES=['🇺🇸 США','🇷🇺 Россия','🇨🇳 Китай','🇩
 ROLES={'boss':'Босс','saboteur':'Подрывник','commissar':'Комиссар','quiet':'Тихоня','spy':'Шпион','civilian':'Мирный'}
 BOSS_PLAYER_COUNTS = (10, 14, 18)
 HAT_PERSONAL = {'seat','ready','chat','show','check','vote','send'}
+# World ecology is a shared statistic in percent: clean policies raise it, industry and weapons lower it.
+ECO_START=80
+ECO_EFFECT={'eco':4,'invest':-1,'research':-3,'build':-5}
+ATTACK_ECO={'destroyed':-10,'shield':-4,'miss':-6}
+LABELS={'invest':'инвестиции','shield':'щит','eco':'экология','research':'разработка ракет','build':'постройка ракеты','transfer':'перевод 100 монет','sanction':'санкции','attack':'ракетный удар'}
 
 def names(room):return {room['host']:room['host_name'],**{t:p['name'] for t,p in room['players'].items()}}
 def log(g,text,scope='all'):g['log'].append({'id':secrets.token_hex(6),'text':text,'scope':scope});g['log']=g['log'][-200:]
@@ -62,7 +67,42 @@ def start_world(g):
     ids=sorted({p['team'] for p in members(g) if p['team']!='gm'})
     require(len(ids)>=2,'Займите хотя бы две страны')
     g['countries']=[{'id':i,'name':COUNTRIES[int(i)],'money':500,'eco':0,'research':False,'research_round':None,'nukes':0,'sanction':False,'income':0,'done':False,'used':{},'cities':[{'id':str(c),'name':n,'level':0,'shield':False,'destroyed':False} for c,n in enumerate(['Столица','Промышленный город','Курорт'])]} for i in ids]
-    g.update(round=1,phase='dev',deadline=time.time()+g['seconds']);log(g,'Первый раунд. У каждой страны 500 монет и три города.')
+    g.update(round=1,phase='dev',deadline=time.time()+g['seconds'],events=[],eco_history=[{'round':0,'eco':ECO_START}],presented=None)
+    log(g,'Первый раунд. У каждой страны 500 монет и три города.')
+def world_eco(g):return max(0,min(100,ECO_START+sum(e['eco'] for e in g.get('events',[]))))
+def stats(g):
+    """Full world picture for the game master: ecology, each country's state and what happened this round."""
+    events=g.get('events',[]);rnd=g['round'];now=world_eco(g)
+    series=[*g.get('eco_history',[])]
+    if not series or series[-1]['round']!=rnd:series.append({'round':rnd,'eco':now,'live':True})
+    shares=[]
+    for t in g['countries']:
+        mine=[e for e in events if e['country']==t['id']]
+        shares.append({'id':t['id'],'name':t['name'],'eco':sum(e['eco'] for e in mine),'round_eco':sum(e['eco'] for e in mine if e['round']==rnd),
+                       'good':sum(e['eco'] for e in mine if e['eco']>0),'bad':-sum(e['eco'] for e in mine if e['eco']<0)})
+    harm=sum(x['bad'] for x in shares) or 1;care=sum(x['good'] for x in shares) or 1
+    for x in shares:x.update(harm_pct=round(100*x['bad']/harm),care_pct=round(100*x['good']/care))
+    countries=[{'id':t['id'],'name':t['name'],'money':t['money'],'income':t['income'],'eco':t['eco'],'nukes':t['nukes'],'research':t['research'],'sanction':t['sanction'],
+                'alive':sum(not c['destroyed'] for c in t['cities']),'levels':sum(c['level'] for c in t['cities'] if not c['destroyed']),
+                'hits':sum(1 for e in events if e['kind']=='attack' and e['target']==t['id']),
+                'cities':[{k:c[k] for k in ('id','name','level','shield','destroyed')} for c in t['cities']]} for t in g['countries']]
+    current=[e for e in events if e['round']==rnd]
+    attacks=[{k:e[k] for k in ('country_name','target_name','city','result')} for e in current if e['kind']=='attack']
+    growth={}
+    for e in current:
+        if e['kind']=='invest':key=(e['country_name'],e['city']);growth[key]=growth.get(key,0)+1
+    built=[{'country_name':a,'city':b,'levels':n} for (a,b),n in growth.items()]
+    other=[{k:e[k] for k in ('country_name','kind','label','target_name','city')} for e in current if e['kind'] not in ('attack','invest')]
+    return {'eco':now,'eco_start':ECO_START,'series':series,'shares':shares,'countries':countries,'attacks':attacks,'built':built,'other':other,'round':rnd}
+def screen(g):
+    """What the game master chose to put on every player's screen in the third phase."""
+    kind=g.get('presented')
+    if not kind:return None
+    full=stats(g)
+    if kind=='eco':return {'kind':'eco','eco':full['eco'],'eco_start':ECO_START,'series':full['series'],
+                           'shares':[{k:x[k] for k in ('id','name','eco','round_eco','harm_pct','care_pct')} for x in full['shares']]}
+    return {'kind':'cities','countries':[{'id':t['id'],'name':t['name'],'alive':t['alive'],
+            'cities':[{k:c[k] for k in ('id','name','level','destroyed')} for c in t['cities']]} for t in full['countries']]}
 def finish_world(g):
     ranking=sorted(g['countries'],key=lambda t:(sum(not c['destroyed'] for c in t['cities']),t['money']),reverse=True)
     best=(sum(not c['destroyed'] for c in ranking[0]['cities']),ranking[0]['money'])
@@ -75,17 +115,19 @@ def world_next(g):
         for t in g['countries']:
             t['income']=math.floor(sum(50+30*c['level'] for c in t['cities'] if not c['destroyed'])*(1+t['eco']*.1)*(.8 if t['sanction'] else 1))
             t['money']+=t['income']
-        g.update(phase='review',deadline=None);log(g,'Доход начислен. Сверьте результаты раунда.')
+        g.setdefault('eco_history',[]).append({'round':g['round'],'eco':world_eco(g)})
+        g.update(phase='review',deadline=None,presented=None);log(g,'Доход начислен. Сверьте результаты раунда.')
     elif g['phase']=='review':
         if g['round']>=5 or sum(alive(t) for t in g['countries'])<=1:finish_world(g);return
         for t in g['countries']:t.update(used={},done=False,sanction=False)
-        g.update(round=g['round']+1,phase='dev',deadline=time.time()+g['seconds'])
+        g.update(round=g['round']+1,phase='dev',deadline=time.time()+g['seconds'],presented=None)
 def tick(g):
     if g['kind']=='domination':
         if g.get('privacy_version')!=2:
             g['log']=[entry for entry in g['log'] if entry['scope']!='all']
             g['messages']=[entry for entry in g['messages'] if entry['scope']!='all'];g['privacy_version']=2
         g.setdefault('comm_mode','text');g.setdefault('talk_seconds',300);g.setdefault('negotiations',[]);g.setdefault('voice_teams',{});g.setdefault('announcements',[])
+        if g.get('countries') is not None:g.setdefault('events',[]);g.setdefault('eco_history',[{'round':0,'eco':ECO_START}]);g.setdefault('presented',None)
         for country in g.get('countries',[]):country.setdefault('research_round',1 if country['research'] else None)
         if g['phase']!='talk':
             for n in g['negotiations']:n['closed']=True
@@ -185,6 +227,14 @@ def world_action(g,p,b,host):
         require(host and p['team']=='gm' and g['phase']=='review','Сводку публикует ведущий на третьем этапе')
         text=b.get('text','').strip();require(0<len(text)<=500,'Сводка: от 1 до 500 символов')
         g['announcements'].append({'id':secrets.token_hex(8),'text':text,'round':g['round']});g['announcements']=g['announcements'][-30:];return
+    if kind=='present':
+        require(host and p['team']=='gm' and g['phase']=='review','Показывать статистику можно на третьем этапе')
+        value=b.get('screen');require(value in ('eco','cities',None),'Выберите, что показать');g['presented']=value;return
+    if kind=='chat' and p['team']=='gm':
+        # The game master can step into any country's team chat to run an interactive with it.
+        text=b.get('text','').strip();require(0<len(text)<=500,'Сообщение: от 1 до 500 символов')
+        require(host and dest,'Выберите страну')
+        g['messages'].append({'id':secrets.token_hex(8),'name':'👑 '+p['name'],'text':text,'scope':dest['id'],'to':dest['id'],'round':g['round'],'gm':True});g['messages']=g['messages'][-300:];return
     if kind=='chat':
         text=b.get('text','').strip();require(0<len(text)<=500,'Сообщение: от 1 до 500 символов')
         require(own,'Ведущий использует сводку на третьем этапе')
@@ -192,7 +242,7 @@ def world_action(g,p,b,host):
         if dest_id:
             require(g['phase']=='talk' and dest and dest!=own,'Личные сообщения доступны на втором этапе')
             require(any(n['accepted'] and not n['closed'] and set((n['a'],n['b']))==set((own['id'],dest_id)) for n in g['negotiations']),'Сначала дождитесь согласия на переговоры')
-        g['messages'].append({'id':secrets.token_hex(8),'name':p['name'],'text':text,'scope':own['id'],'to':dest_id or own['id'],'round':g['round']});g['messages']=g['messages'][-150:];return
+        g['messages'].append({'id':secrets.token_hex(8),'name':p['name'],'text':text,'scope':own['id'],'to':dest_id or own['id'],'round':g['round']});g['messages']=g['messages'][-300:];return
     if kind=='reward':
         require(host and p['team']=='gm' and dest and g['phase']=='review','Баланс меняет ведущий на третьем этапе');amount=b.get('amount',0)
         require(type(amount)==int and -1000<=amount<=1000 and dest['money']+amount>=0,'Сумма: от −1000 до 1000, баланс не может быть отрицательным')
@@ -216,12 +266,17 @@ def world_action(g,p,b,host):
     elif kind=='build':require(own['research'] and g['round']>own.get('research_round',1) and own['nukes']<2 and not own['used'].get('build'),'Ракеты строятся со следующего раунда после разработки; нужны деньги и свободный запас');own['nukes']+=1
     elif kind=='transfer':dest['money']+=100
     elif kind=='sanction':require(not own['used'].get('sanction'),'Не больше одних санкций за раунд');dest['sanction']=True
-    elif kind=='attack':
+    result=None
+    if kind=='attack':
         require(own['nukes']>0,'Нет ракет');own['nukes']-=1
-        if city['shield']:city['shield']=False
-        else:city['destroyed']=True
+        if city['destroyed']:result='miss'
+        elif city['shield']:city['shield']=False;result='shield'
+        else:city['destroyed']=True;result='destroyed'
     own['money']-=costs[kind];own['used'][kind]=own['used'].get(kind,0)+1
-    labels={'invest':'инвестиции','shield':'щит','eco':'экология','research':'разработка ракет','build':'постройка ракеты','transfer':'перевод 100 монет','sanction':'санкции','attack':'ракетный удар'}
+    labels=LABELS
+    g.setdefault('events',[]).append({'round':g['round'],'country':own['id'],'country_name':own['name'],'kind':kind,'label':labels[kind],
+        'target':dest['id'] if dest else None,'target_name':dest['name'] if dest else None,'city':city['name'] if city else None,'result':result,
+        'eco':ATTACK_ECO[result] if kind=='attack' else ECO_EFFECT.get(kind,0)})
     log(g,labels[kind]+(' → '+dest['name'] if dest else '')+(' · '+city['name'] if city else ''),own['id'])
     if kind in ('attack','sanction','transfer'):log(g,{'attack':'По вашему городу нанесён ракетный удар.','sanction':'На вашу страну наложены санкции.','transfer':'Ваша страна получила перевод 100 монет.'}[kind],dest['id'])
 
@@ -250,23 +305,32 @@ def view(room,token):
         gm=token==room['host'] and bool(p and p['team']=='gm')
         own=team(g,p['team']) if p and not setup_phase else None
         can_report=gm and g['phase']=='review'
-        data['countries']=copy.deepcopy(g.get('countries',[])) if can_report else ([copy.deepcopy(own)] if own else [])
+        # The game master follows every country live; players only ever receive their own country.
+        data['countries']=copy.deepcopy(g.get('countries',[])) if gm and not setup_phase else ([copy.deepcopy(own)] if own else [])
         data.update(comm_mode=g['comm_mode'],talk_seconds=g['talk_seconds'],is_gm=gm,can_report=can_report,country_names=COUNTRIES)
-        data['directory']=[{'id':t['id'],'name':t['name']} for t in g.get('countries',[])]
+        # From the second phase on everyone knows which countries exist and who plays them, never how developed they are.
+        show_people=gm or g['phase'] in ('talk','review','finished')
+        data['directory']=[{'id':t['id'],'name':t['name'],**({'players':[x['name'] for x in members(g) if x['team']==t['id']]} if show_people else {})} for t in g.get('countries',[])]
         if not setup_phase:data['roster']=[x for x in data['roster'] if p and x['team']==p['team']]
         country=p['team'] if p else None
-        data['log']=[x for x in g['log'] if x['scope']=='all' or x['scope']==country]
-        data['messages']=[m for m in g['messages'] if country and (m['scope']==country or m.get('to')==country)]
+        cname={t['id']:t['name'] for t in g.get('countries',[])}
+        data['log']=[{**x,'text':cname[x['scope']]+': '+x['text']} if x['scope'] in cname else x for x in g['log']] if gm else [x for x in g['log'] if x['scope']=='all' or x['scope']==country]
+        data['messages']=[m for m in g['messages'] if m['scope']==m.get('to')] if gm else [m for m in g['messages'] if country and (m['scope']==country or m.get('to')==country)]
         data['announcements']=[a for a in g['announcements'] if a['round']==g['round']] if g['phase']=='review' else []
-        talks=[n for n in g['negotiations'] if country in (n['a'],n['b']) and not n['closed']] if g['phase']=='talk' else []
+        talks=[n for n in g['negotiations'] if (gm or country in (n['a'],n['b'])) and not n['closed']] if g['phase']=='talk' else []
         data['negotiations']=[{k:n[k] for k in ('id','a','b','accepted')} for n in talks]
+        if gm and not setup_phase:data['stats']=stats(g)
+        data['presented']=g.get('presented') if g['phase']=='review' else None
+        data['screen']=screen(g) if g['phase']=='review' and p else None
         data['voice_channels']=[]
         if g['comm_mode']=='voice' and p and not setup_phase and not finished:
             def channel(key,label,listen=False):
                 credentials=g['voice_teams'].setdefault(key,{'room':secrets.token_hex(16),'password':secrets.token_hex(20)})
                 return {'id':key,'label':label,'listen_only':listen,**credentials}
             if own:data['voice_channels'].append(channel('team:'+country,'Голос своей команды'))
-            for n in talks:
+            if gm:
+                for t in g['countries']:data['voice_channels'].append(channel('team:'+t['id'],'Зайти к стране: '+t['name']))
+            for n in talks if not gm else []:
                 if n['accepted']:data['voice_channels'].append({'id':n['id'],'label':'Личные переговоры: '+team(g,n['b'] if n['a']==country else n['a'])['name'],'room':n['room'],'password':n['password'],'listen_only':False})
             if g['phase']=='review':data['voice_channels'].append(channel('report:'+str(g['round']),'Сводка ведущего',not gm))
     return data

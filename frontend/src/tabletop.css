@@ -4,3 +4,63 @@
 .tt-header{height:auto;min-height:74px;max-width:none;margin:0;flex-shrink:0}
 
 .tt-private-country{grid-template-columns:minmax(0,760px)}.tt-information h2{margin-top:14px}.tt-negotiation{padding:18px 0;border-top:1px solid #dce3d2;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}.tt-negotiation p{font-size:12px;color:#76866a}.tt-voice-frame{width:100%;height:300px;border:1px solid #dce3d2;border-radius:12px;margin-top:18px;background:#e7eddd}.tt-announcement{padding:16px;background:#edf2dc;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere}.tt-chat-form textarea{flex:1;min-height:90px;background:#fffef7;border:1px solid #cdd8bf;border-radius:9px;padding:12px;font:inherit;font-size:14px;resize:vertical}.tt-actions label{flex:1;min-width:150px}.tt-actions select{width:100%}
+.wd-report{display:grid;gap:18px}.wd-report h2{margin:8px 0 0}.wd-report h3{margin:8px 0 0;font-size:16px}
+.wd-report-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.wd-screen{display:grid;gap:16px}
+.wd-hero{display:grid;justify-items:start;gap:2px;padding:22px 24px;border-radius:16px;background:#334d3a;color:#fffdf4;animation:wd-rise .5s both}
+.wd-hero span{font-size:11px;font-weight:800;letter-spacing:.14em;opacity:.75}
+.wd-hero strong{font-size:clamp(44px,8vw,76px);line-height:1;letter-spacing:-.05em;color:#d9f64a}
+.wd-hero strong.bad{color:#ff9b7d}.wd-hero small{font-size:13px;opacity:.8}
+.wd-chart{margin:0;padding:14px;background:#f4f6ec;border-radius:14px}
+.wd-chart svg{display:block;width:100%;height:auto;overflow:visible}
+.wd-chart figcaption{font-size:12px;color:#6f7c62;margin-top:6px}
+.wd-grid{stroke:#dfe4d3;stroke-width:1}.wd-start{stroke:#9aa98a;stroke-width:1.5;stroke-dasharray:5 5}
+.wd-axis{font-size:11px;fill:#7d8a70}
+.wd-line{fill:none;stroke:#4f7a3a;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:2000;stroke-dashoffset:2000;animation:wd-draw 1.2s .1s ease-out forwards}
+.wd-area{fill:#4f7a3a;opacity:.1}
+.wd-dot{fill:#4f7a3a;stroke:#f4f6ec;stroke-width:2;transition:r .15s}.wd-dot.on{fill:#2f4d24}
+.wd-hit{fill:transparent;cursor:pointer}.wd-chart g:focus{outline:none}
+.wd-value{font-size:14px;font-weight:800;fill:#28332f}
+.wd-shares{display:grid;gap:10px}
+.wd-shares>div{display:grid;grid-template-columns:minmax(120px,190px) 1fr 56px;grid-template-rows:auto auto;column-gap:12px;align-items:center;animation:wd-rise .4s both;animation-delay:calc(var(--i)*70ms)}
+.wd-share-name{font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.wd-share-track{height:12px;border-radius:99px;background:#e8ecdd;overflow:hidden}
+.wd-share-track i{display:block;height:100%;width:100%;border-radius:99px;transform-origin:left;transform:scaleX(var(--w));animation:wd-grow .8s cubic-bezier(.2,.8,.3,1) both;animation-delay:calc(.2s + var(--i)*70ms)}
+.wd-share-track i.good{background:#6f9a3a}.wd-share-track i.bad{background:#c0553f}
+.wd-shares b{text-align:right;font-variant-numeric:tabular-nums}
+.wd-shares small{grid-column:2/-1;font-size:11px;color:#7d8a70;margin-top:3px}
+.wd-cities-screen{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.wd-cities-screen article{padding:16px;border-radius:14px;background:#f1f4e6;animation:wd-rise .45s both;animation-delay:calc(var(--i)*80ms)}
+.wd-cities-screen h3{margin:0}.wd-cities-screen p{margin:4px 0 12px;font-size:12px;color:#6f7c62}
+.wd-cities-screen article>div{display:grid;gap:8px}
+.wd-cities-screen span{position:relative;display:flex;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:10px;background:#fffdf4;overflow:hidden;font-size:13px}
+.wd-cities-screen span i{position:absolute;left:0;bottom:0;height:3px;width:100%;background:#6f9a3a;transform-origin:left;transform:scaleX(var(--lvl))}
+.wd-cities-screen span.destroyed{background:#f4e3d9;color:#9b4231}.wd-cities-screen span.destroyed b{text-decoration:line-through}
+.wd-cities-screen small{color:inherit;opacity:.75}
+.wd-table-wrap{overflow-x:auto}
+.wd-table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.wd-table th{text-align:left;font-size:11px;color:#7d8a70;font-weight:700;padding:8px 10px;border-bottom:1px solid #dfe4d3;white-space:nowrap}
+.wd-table td{padding:10px;border-bottom:1px solid #eceee3;white-space:nowrap}.wd-table tr.dead td{color:#a6927f;text-decoration:line-through}
+.wd-events{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.wd-events article{padding:16px;border-radius:14px;background:#f4f6ec}.wd-events h3{margin:0 0 8px}
+.wd-events p{margin:0 0 6px;font-size:13px;line-height:1.5}
+.wd-live-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.wd-live-head h3{margin:0}
+.wd-live-head span{font-size:11px;font-weight:700;padding:4px 8px;border-radius:99px;background:#f2ead2;color:#8a6d2a}
+.wd-live-head span.done{background:#e1edbf;color:#4f7a3a}
+.wd-live.is-dead{opacity:.55}
+.wd-mini-cities{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.wd-mini-cities span{font-size:11px;padding:6px 8px;border-radius:8px;background:#edf0e3}.wd-mini-cities span.destroyed{background:#f4e3d9;text-decoration:line-through}
+.wd-live button{width:100%;margin-top:6px}
+.wd-talk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px;margin:0 0 8px}.wd-talk span{font-size:11px;color:#7d8a70}
+.tt-chat p.wd-gm-msg{background:#fbf3cf}
+.wd-directory{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.wd-directory article{display:grid;gap:4px;padding:14px;border-radius:12px;background:#f1f4e6}.wd-directory article.is-own{outline:2px solid #8aa46d}
+.wd-directory span{font-size:12px;color:#6f7c62}
+.wd-wait{padding:30px 10px;text-align:center}.wd-wait p{color:#77816c}
+.wd-wait h2{animation:wd-pulse 1.6s ease-in-out infinite}
+@keyframes wd-rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes wd-grow{from{transform:scaleX(0)}to{transform:scaleX(var(--w))}}
+@keyframes wd-draw{to{stroke-dashoffset:0}}
+@keyframes wd-pulse{50%{opacity:.55}}
+@media(prefers-reduced-motion:reduce){.wd-hero,.wd-shares>div,.wd-share-track i,.wd-cities-screen article,.wd-wait h2{animation:none}.wd-line{animation:none;stroke-dashoffset:0}}
+@media(max-width:800px){.wd-events{grid-template-columns:1fr}.wd-shares>div{grid-template-columns:minmax(90px,130px) 1fr 48px}}

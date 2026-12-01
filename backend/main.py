@@ -693,13 +693,14 @@ class TabletopAction(Credentials):
     negotiation: str = Field(default='',max_length=32)
     instance: str = Field(max_length=40)
     revision: int = Field(ge=0)
-    action: Literal['seat','ready','configure','start','reset','advance','chat','show','check','vote','send','reward','done','invest','shield','eco','research','build','transfer','sanction','attack','negotiate','accept','decline','close','announce']
+    action: Literal['seat','ready','configure','start','reset','advance','chat','show','check','vote','send','reward','done','invest','shield','eco','research','build','transfer','sanction','attack','negotiate','accept','decline','close','announce','present']
     team: str = Field(default='join',max_length=16)
     target: str = Field(default='',max_length=32)
     city: str = Field(default='',max_length=2)
     text: str = Field(default='',max_length=500)
     seconds: int = Field(default=300,ge=60,le=1800)
     amount: int = Field(default=0,ge=-1000,le=1000)
+    screen: Literal['eco','cities'] | None = None
 
 @app.post('/api/tabletop/action')
 async def tabletop_action(body:TabletopAction):
