@@ -851,6 +851,8 @@ function Feed({game, busy, action}) {
           event.preventDefault()
           if (message.trim() && await action('chat', {text:message})) {
             setMessage('')
+            pinned.current = true
+            if (list.current) list.current.scrollTop = list.current.scrollHeight
             setShowReactions(false)
           }
         }}>

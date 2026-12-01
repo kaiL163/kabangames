@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react'
 import {PlayerName} from './RoomPeople.jsx'
+import {useChatScroll} from './chatScroll.js'
 import './boss.css'
 
 const TEAM={red:'Красные',blue:'Синие'}
@@ -93,9 +94,10 @@ function ActionBar({g,me,target,busy,act,confirmAct}){
 }
 
 function Chat({g,me,busy,act,finished}){
- const [text,setText]=useState('')
- return <section className="tt-panel boss-chat"><h2>{finished?'Чат партии':`Чат комнаты ${me?.room||''}`}</h2><div className="tt-chat" aria-live="polite">{g.messages.slice(-60).map(m=><p key={m.id} className={m.name===me?.name?'mine':''}><b>{m.name}{finished?` · ${m.room}`:''}</b><span>{m.text}</span></p>)}{!g.messages.length&&<p className="tt-muted">Здесь появляются сообщения только вашей комнаты.</p>}</div>
-  {me&&!finished&&<form className="tt-chat-form" onSubmit={async e=>{e.preventDefault();if(await act({action:'chat',text}))setText('')}}><input aria-label="Сообщение комнате" maxLength={500} value={text} onChange={e=>setText(e.target.value)} placeholder="Я за синих… Покажите карты…"/><button disabled={busy||!text.trim()}>Отправить</button></form>}</section>
+ const [text,setText]=useState(''),[sent,setSent]=useState(0)
+ const scroll=useChatScroll(g.messages.at(-1)?.id,sent)
+ return <section className="tt-panel boss-chat"><h2>{finished?'Чат партии':`Чат комнаты ${me?.room||''}`}</h2><div className="tt-chat" aria-live="polite" ref={scroll.ref} onScroll={scroll.onScroll}>{g.messages.slice(-60).map(m=><p key={m.id} className={m.name===me?.name?'mine':''}><b>{m.name}{finished?` · ${m.room}`:''}</b><span>{m.text}</span></p>)}{!g.messages.length&&<p className="tt-muted">Здесь появляются сообщения только вашей комнаты.</p>}</div>
+  {me&&!finished&&<form className="tt-chat-form" onSubmit={async e=>{e.preventDefault();if(await act({action:'chat',text})){setText('');setSent(x=>x+1)}}}><input aria-label="Сообщение комнате" maxLength={500} value={text} onChange={e=>setText(e.target.value)} placeholder="Я за синих… Покажите карты…"/><button disabled={busy||!text.trim()}>Отправить</button></form>}</section>
 }
 
 export default function BossGame({g,busy,act,confirmAct}){

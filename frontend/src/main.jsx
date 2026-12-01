@@ -207,6 +207,15 @@ function CameraWindow(){
  const people=data?[{camera_id:data.host_camera,name:data.host_name},...data.players]:[]
  return <RoomPeopleProvider data={data}><CameraContext.Provider value={{video:data?.video,myCamera:null}}><main className="cameras-window"><div className="cameras-window-heading"><div><span className="eyebrow">KABAN GAMES · {code}</span><h1>Камеры компании</h1></div><button className="outline-button" onClick={()=>window.close()}>Закрыть окно ×</button></div><p className="game-hint">Продолжай играть в основном окне. Здесь — только просмотр, без микрофона.</p>{error&&<p role="alert">{error}</p>}{!data&&!closed&&!error&&<p>Подключаем камеры…</p>}<div className="cameras-window-grid">{people.map(person=><article key={person.camera_id}><CameraTile stream={person.camera_id} name={person.name}/><PlayerName name={person.name}/></article>)}</div></main></CameraContext.Provider></RoomPeopleProvider>
 }
+// Enter sends any form from a text area across the site; Shift+Enter adds a new line.
+// A text area meant for long notes opts out with data-enter="newline".
+document.addEventListener('keydown',event=>{
+ const field=event.target
+ if(event.key!=='Enter'||event.shiftKey||event.ctrlKey||event.altKey||event.metaKey||event.isComposing||event.keyCode===229)return
+ if(!(field instanceof HTMLTextAreaElement)||field.dataset.enter==='newline'||!field.form)return
+ event.preventDefault()
+ if(field.value.trim())field.form.requestSubmit()
+})
 createRoot(document.getElementById('root')).render(<BrowserRouter basename={testRoomBase}>{testRoomId
  ? <AccountProvider><SandboxEntry>{session=><App testSession={session}/>}</SandboxEntry></AccountProvider>
  : new URLSearchParams(window.location.search).has('cameras')?<CameraWindow/>:<AccountProvider><App/></AccountProvider>}</BrowserRouter>)

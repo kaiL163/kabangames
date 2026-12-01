@@ -132,4 +132,30 @@ class PartyUpgradeTests(unittest.TestCase):
   for token in g['eligible']:spy_game.action(r,token,'ready_vote','')
   self.assertEqual(g['phase'],'vote')
 
+ def test_spy_early_vote_needs_a_majority(self):
+  r=room(5);spy_game.start(r);g=r['party'];tokens=list(g['eligible'])
+  self.assertEqual(spy_game.view(r,tokens[0])['early_needed'],3)
+  spy_game.action(r,tokens[0],'early_vote','');spy_game.action(r,tokens[1],'early_vote','')
+  spy_game.action(r,tokens[1],'early_vote','')  # withdrawn
+  self.assertEqual(g['phase'],'ask');self.assertEqual(spy_game.view(r,tokens[2])['early_votes'],1)
+  spy_game.action(r,tokens[1],'early_vote','');spy_game.action(r,tokens[2],'early_vote','')
+  self.assertEqual(g['phase'],'vote')
+ def test_spy_written_guess_forgives_typos_and_yo(self):
+  self.assertTrue(spy_game.matches('самолет','Самолёт'));self.assertTrue(spy_game.matches('Космический карабль','Космический корабль'))
+  self.assertTrue(spy_game.matches('корабль','Космический корабль'));self.assertTrue(spy_game.matches('  больница! ','Больница'))
+  self.assertFalse(spy_game.matches('школа','Пляж'));self.assertFalse(spy_game.matches('','Пляж'))
+  r=room();spy_game.start(r);g=r['party'];g['location']='Самолёт'
+  with self.assertRaises(ValueError):spy_game.action(r,next(t for t in g['eligible'] if t!=g['spy']),'spy_guess','Самолёт')
+  spy_game.action(r,g['spy'],'spy_guess','самолет')
+  self.assertEqual(g['winner'],'spy');self.assertEqual(g['scores'][g['spy']]['score'],300)
+  self.assertEqual(spy_game.view(r,g['spy'])['guess']['verdict'],'Верно')
+  self.assertNotIn('locations',spy_game.view(r,g['spy']))
+ def test_spy_said_aloud_is_confirmed_by_players(self):
+  r=room();spy_game.start(r);g=r['party'];other=next(t for t in g['eligible'] if t!=g['spy'])
+  spy_game.action(r,g['spy'],'spy_said','');self.assertEqual(g['phase'],'judge')
+  with self.assertRaises(ValueError):spy_game.action(r,g['spy'],'judge','yes')
+  spy_game.action(r,other,'judge','no');self.assertEqual(g['winner'],'citizens')
+  r=room();spy_game.start(r);g=r['party'];spy_game.action(r,g['spy'],'spy_said','');g['deadline']=0;spy_game.update(r)
+  self.assertEqual(g['winner'],'citizens')
+
 if __name__=='__main__':unittest.main()

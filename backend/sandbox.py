@@ -201,7 +201,7 @@ def step_spy(room, game, bots):
             party.action(room, token, 'vote', game['ids'][other])
         return len(pending)
     if phase == 'locate' and game['spy'] in bots:
-        party.action(room, game['spy'], 'locate', spy_game.LOCATIONS[0])
+        party.action(room, game['spy'], 'spy_guess', spy_game.LOCATIONS[0])
         return 1
     return 0
 
