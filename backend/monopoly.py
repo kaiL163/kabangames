@@ -11,12 +11,20 @@ GROUPS = {
     'transport': ('Транспорт', '#65758a'), 'service': ('Городские службы', '#789495'),
     'residential': ('Жилые кварталы', '#5aaf76'), 'garden': ('Сады и парки', '#477bc9'),
 }
-START_BONUS = 200
-BAIL = 50
+START_BONUS = 2000
+BAIL = 500
+START_CASH = {'classic': 15000, 'fast': 10000}
+TAX = 1000
+BONUS = 650
+ECONOMY_VERSION = 2  # version 1 used ten times smaller amounts
+# Prices by board position, the same as the classic layout (corners and special cells stay free).
+POSITION_PRICES = {1: 600, 3: 600, 5: 2000, 6: 1000, 8: 1000, 9: 1200, 11: 1400, 12: 1500, 13: 1400, 14: 1600,
+                   15: 2000, 16: 1800, 18: 1800, 19: 2000, 21: 2200, 23: 2200, 24: 2400, 25: 2000, 26: 2600,
+                   27: 2600, 28: 1500, 29: 2800, 31: 3000, 32: 3000, 34: 3200, 35: 2000, 37: 3500, 39: 4000}
 # Like railroads and utilities in the classic game: no upgrades, rent depends on how many the owner holds.
 SPECIAL = {'transport': 'station', 'service': 'utility'}
-STATION_RENT = (25, 50, 100, 200)
-UTILITY_FACTOR = (4, 10)
+STATION_RENT = (250, 500, 1000, 2000)
+UTILITY_FACTOR = (40, 100)
 
 
 def property_tile(name, icon, group, price):
@@ -85,13 +93,16 @@ for position, art in zip(range(39, 30, -1), (39, 23, 37, 32, 34, 38, 25, 33, 31)
     BOARD_ORDER[position], BOARD_ORDER[previous_position] = BOARD_ORDER[previous_position], BOARD_ORDER[position]
 BOARD_ORDER = tuple(BOARD_ORDER)
 BOARD = [dict(BOARD[old], art=old) for old in BOARD_ORDER]
+for _position, _price in POSITION_PRICES.items():
+    assert BOARD[_position]['kind'] == 'property'
+    BOARD[_position].update(price=_price, rent=_price // 5, upgrade=0 if BOARD[_position].get('special') else _price // 2)
 DETENTION = 10
 PROPERTIES = {str(i): tile for i, tile in enumerate(BOARD) if tile['kind'] == 'property'}
 CHANCE = {
-    'refund': ('Город вернул переплату по налогам. Получи 75 ₭.', 75),
-    'festival': ('Фестиваль принёс прибыль. Получи 100 ₭.', 100),
-    'repairs': ('Пришёл счёт за ремонт. Заплати 60 ₭.', -60),
-    'fund': ('Взнос на озеленение. Заплати 45 ₭.', -45),
+    'refund': ('Город вернул переплату по налогам. Получи 750 ₭.', 750),
+    'festival': ('Фестиваль принёс прибыль. Получи 1 000 ₭.', 1000),
+    'repairs': ('Пришёл счёт за ремонт. Заплати 600 ₭.', -600),
+    'fund': ('Взнос на озеленение. Заплати 450 ₭.', -450),
     'start': (f'Вернись на «Старт» и получи {START_BONUS} ₭.', 0),
     'jail': ('Отправляйся в тюрьму. Твой ход окончен.', 0),
     'release': ('Сохрани эту карту. Она пригодится для выхода из тюрьмы.', 0),
@@ -113,7 +124,7 @@ def setup(room, settings=None):
     room['monopoly'] = {
         'id': secrets.token_hex(16), 'rev': 0, 'phase': 'lobby', 'bots': 0,
         'settings': dict(title='Городская партия', seats=4, public=False, seconds=60, rules='classic') | (settings or {}),
-        'log': [], 'chat': [], 'feed': [], 'board_version': 4,
+        'log': [], 'chat': [], 'feed': [], 'board_version': 4, 'economy': ECONOMY_VERSION,
     }
 
 
@@ -136,7 +147,25 @@ def prune_deals(game):
     game['deals'] = [deal for deal in deals(game) if valid_deal(game, deal)]
 
 
+def restore_economy(game):
+    """Games saved before the bigger economy keep their balance of power: every amount grows tenfold."""
+    if game.get('economy') == ECONOMY_VERSION:
+        return
+    if 'players' in game and game.get('phase') != 'lobby':
+        for player in game['players']:
+            player['cash'] *= 10
+        if game.get('auction'):
+            game['auction']['price'] *= 10
+        if game.get('debt'):
+            game['debt']['amount'] *= 10
+        for deal in deals(game):
+            deal['give_cash'] *= 10
+            deal['take_cash'] *= 10
+    game['economy'] = ECONOMY_VERSION
+
+
 def restore(game):
+    restore_economy(game)
     if game.get('board_version') == 4:
         if 'players' in game:
             deals(game)
@@ -190,7 +219,7 @@ def start(room, now):
                    for index in range(game['bots']))
     random.shuffle(players)  # the order of moves is drawn by lot
     for player in players:
-        player.update(cash=850 if fast else 1200, position=0, detained=0, eliminated=False, resigned=False, away=False, misses=0)
+        player.update(cash=START_CASH['fast' if fast else 'classic'], position=0, detained=0, eliminated=False, resigned=False, away=False, misses=0)
     game.update(players=players, assets={}, active=0, turn=1, dice=None, auction=None,
                 debt=None, deals=[], winners=[], doubles=0, next_bot=now + .8, max_turns=(12 if fast else 24) * len(players))
     game.pop('deal', None)
@@ -370,6 +399,7 @@ def advance(game, steps, now):
     position = player['position'] + steps
     if position >= len(BOARD):
         player['cash'] += START_BONUS
+        log(game, f"{player['name']} проходит «Старт» и получает {START_BONUS:,} ₭.".replace(',', ' '), important=True)
     player['position'] = position % len(BOARD)
     key = str(player['position'])
     tile = BOARD[player['position']]
@@ -385,9 +415,9 @@ def advance(game, steps, now):
             log(game, f"{player['name']} должен {rent} ₭ за аренду игроку {game['players'][asset['owner']]['name']}.", important=True)
             charge(game, rent, asset['owner'], now)
     elif kind == 'tax':
-        charge(game, 80, None, now)
+        charge(game, TAX, None, now)
     elif kind == 'bonus':
-        player['cash'] += 65
+        player['cash'] += BONUS
     elif kind == 'inspection':
         log(game, f"{player['name']} отправляется в тюрьму.", important=True)
         send_to_jail(game, player, now)
@@ -415,7 +445,7 @@ def open_auction(game, tile, now):
 
 
 def minimum_bid(auction):
-    return auction['price'] + (10 if auction['leader'] is not None else 0)
+    return auction['price'] + (100 if auction['leader'] is not None else 0)
 
 
 def challengers(game):
@@ -673,15 +703,15 @@ def bot_step(game, seats=None, *, paced=False):
             price = legal['bid']
             completes = sum(asset['owner'] == seat and PROPERTIES[tile]['group'] == spec['group']
                             for tile, asset in game['assets'].items())
-            body = dict(action='bid', price=price) if cash - price >= 90 and price <= spec['price'] + completes * 35 else dict(action='pass')
+            body = dict(action='bid', price=price) if cash - price >= 900 and price <= spec['price'] + completes * 350 else dict(action='pass')
         elif legal.get('release'):
             body = dict(action='release')
         elif legal.get('roll'):
-            upgrade = next((tile for tile in legal['upgrade'] if cash - PROPERTIES[tile]['upgrade'] >= 240), None)
+            upgrade = next((tile for tile in legal['upgrade'] if cash - PROPERTIES[tile]['upgrade'] >= 2400), None)
             body = dict(action='upgrade', tile=upgrade) if upgrade else dict(action='roll')
         elif legal.get('auction'):
             price = BOARD[player['position']]['price']
-            body = dict(action='buy' if legal['buy'] and cash - price >= 90 else 'auction')
+            body = dict(action='buy' if legal['buy'] and cash - price >= 900 else 'auction')
         elif legal.get('pay'):
             body = dict(action='pay')
         elif game['phase'] == 'debt' and seat == active and legal:
@@ -690,10 +720,10 @@ def bot_step(game, seats=None, *, paced=False):
             deal = next(item for item in deals(game) if item['id'] == legal['decline'][0])
             incoming = deal['give_cash'] + sum(PROPERTIES[tile]['price'] for tile in deal['give_tiles'])
             outgoing = deal['take_cash'] + sum(PROPERTIES[tile]['price'] for tile in deal['take_tiles'])
-            good = outgoing <= incoming and cash + deal['give_cash'] - deal['take_cash'] >= 130
+            good = outgoing <= incoming and cash + deal['give_cash'] - deal['take_cash'] >= 1300
             body = dict(action='accept' if deal['id'] in legal['accept'] and good else 'decline', deal_id=deal['id'])
         elif legal.get('end'):
-            upgrade = next((tile for tile in legal['upgrade'] if cash - PROPERTIES[tile]['upgrade'] >= 240), None)
+            upgrade = next((tile for tile in legal['upgrade'] if cash - PROPERTIES[tile]['upgrade'] >= 2400), None)
             body = dict(action='upgrade', tile=upgrade) if upgrade else dict(action='end')
         if body:
             move(game, seat, body, now, auto=True)

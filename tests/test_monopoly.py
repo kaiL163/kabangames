@@ -36,7 +36,7 @@ class MonopolyRulesTests(unittest.TestCase):
         self.assertTrue(city.view(self.room, 'guest')['legal']['accept'])
         self.act(1, 'accept')
         self.assertEqual(self.game['assets']['3']['owner'], 1)
-        self.assertEqual([player['cash'] for player in self.game['players']], [1215, 1075])
+        self.assertEqual([player['cash'] for player in self.game['players']], [14525, 14875])
         self.assertNotIn('token', city.view(self.room, 'guest')['players'][0])
         self.assertNotIn('account', city.view(self.room, 'guest')['players'][0])
 
@@ -46,12 +46,12 @@ class MonopolyRulesTests(unittest.TestCase):
         self.assertNotIn(0, self.game['auction']['seats'])
         self.assertFalse(city.view(self.room, 'owner')['legal'].get('bid'))
         with self.assertRaises(ValueError):
-            self.act(0, 'bid', price=110)
-        self.act(1, 'bid', price=110)
+            self.act(0, 'bid', price=600)
+        self.act(1, 'bid', price=600)
         # The only other bidder leads, so the auction closes at once.
         self.assertIsNone(self.game['auction'])
         self.assertEqual(self.game['assets']['3']['owner'], 1)
-        self.assertEqual([player['cash'] for player in self.game['players']], [1200, 1090])
+        self.assertEqual([player['cash'] for player in self.game['players']], [15000, 14400])
 
     def test_auction_without_bids_expires(self):
         self.land()
@@ -68,13 +68,13 @@ class MonopolyRulesTests(unittest.TestCase):
     def test_liquidation_then_bankruptcy_transfers_remaining_property(self):
         self.game['assets'] = {'3': {'owner': 0, 'level': 0}, '6': {'owner': 0, 'level': 0}}
         self.game['players'][0]['cash'] = 20
-        city.charge(self.game, 300, 1, 103)
+        city.charge(self.game, 3000, 1, 103)
         self.act(0, 'sell', tile='3')
-        self.assertEqual(self.game['players'][0]['cash'], 75)
+        self.assertEqual(self.game['players'][0]['cash'], 320)
         self.act(0, 'bankrupt')
         self.assertEqual(self.game['winners'], [1])
         self.assertEqual(self.game['assets']['6']['owner'], 1)
-        self.assertEqual(self.game['players'][1]['cash'], 1275)
+        self.assertEqual(self.game['players'][1]['cash'], 15320)
 
     def test_group_improvements_and_tied_capital(self):
         self.game['assets'] = {'1': {'owner': 0, 'level': 0}, '3': {'owner': 0, 'level': 0}}
@@ -113,16 +113,16 @@ class MonopolyRulesTests(unittest.TestCase):
         player = self.game['players'][0]
         player['position'] = 38
         city.advance(self.game, 2, 105)
-        self.assertEqual((player['position'], player['cash']), (0, 1400))
+        self.assertEqual((player['position'], player['cash']), (0, 17000))
         self.game['active'] = 0
         city.advance(self.game, 10, 105)
         self.assertEqual((player['position'], player['detained'], self.game['active']), (10, 0, 1))
         self.game['active'] = 0
         city.advance(self.game, 10, 105)
-        self.assertEqual((player['position'], player['cash']), (20, 1400))
+        self.assertEqual((player['position'], player['cash']), (20, 17000))
         self.game['active'] = 0
         city.advance(self.game, 10, 105)
-        self.assertEqual((player['position'], player['cash'], player['detained'], self.game['active']), (10, 1400, 3, 1))
+        self.assertEqual((player['position'], player['cash'], player['detained'], self.game['active']), (10, 17000, 3, 1))
 
     def test_chance_release_card_is_recycled(self):
         self.game['chance_deck'] = ['release', 'refund']
@@ -134,20 +134,20 @@ class MonopolyRulesTests(unittest.TestCase):
         self.game['active'] = 0
         city.phase(self.game, 'roll', 105)
         self.act(0, 'release')
-        self.assertEqual((player['cash'], player['detained']), (1200, 0))
+        self.assertEqual((player['cash'], player['detained']), (15000, 0))
         self.assertEqual(self.game['chance_deck'], ['refund', 'release'])
 
     def test_last_failed_jail_roll_resumes_movement_after_debt(self):
         player = self.game['players'][0]
         player.update(position=10, detained=1, cash=0)
-        self.game['assets']['3'] = {'owner': 0, 'level': 0}
+        self.game['assets']['9'] = {'owner': 0, 'level': 0}
         with patch.object(city.random, 'randint', side_effect=[1, 2]):
             self.act(0, 'roll')
         self.assertEqual(self.game['phase'], 'debt')
         self.assertEqual(player['position'], 10)
-        self.act(0, 'sell', tile='3')
+        self.act(0, 'sell', tile='9')
         self.act(0, 'pay')
-        self.assertEqual((player['position'], player['cash'], self.game['phase']), (13, 5, 'buy'))
+        self.assertEqual((player['position'], player['cash'], self.game['phase']), (13, 100, 'buy'))
 
     def test_multi_property_offer_and_cash_on_both_sides(self):
         self.game['assets'] = {tile: {'owner': owner, 'level': level}
@@ -157,10 +157,10 @@ class MonopolyRulesTests(unittest.TestCase):
         self.assertFalse(city.view(self.room, 'guest')['legal']['accept'])
         with self.assertRaises(ValueError):
             self.act(1, 'accept')
-        self.game['players'][0]['cash'] = 1200
+        self.game['players'][0]['cash'] = 15000
         self.act(1, 'accept')
         self.assertEqual([self.game['assets'][tile]['owner'] for tile in ('1', '3', '6')], [1, 1, 0])
-        self.assertEqual([player['cash'] for player in self.game['players']], [1140, 1260])
+        self.assertEqual([player['cash'] for player in self.game['players']], [14940, 15060])
 
     def test_surrender_outside_my_turn_ends_two_player_game(self):
         self.game['assets'] = {'3': {'owner': 1, 'level': 2}}
@@ -232,9 +232,9 @@ class MonopolyRulesTests(unittest.TestCase):
             self.game['assets'] = {t: {'owner': 1, 'level': 0} for t in stations[:count]}
             self.assertEqual(city.rent_for(self.game, stations[0], 7), rent)
         self.game['assets'] = {utilities[0]: {'owner': 1, 'level': 0}}
-        self.assertEqual(city.rent_for(self.game, utilities[0], 7), 28)
+        self.assertEqual(city.rent_for(self.game, utilities[0], 7), 280)
         self.game['assets'][utilities[1]] = {'owner': 1, 'level': 0}
-        self.assertEqual(city.rent_for(self.game, utilities[0], 7), 70)
+        self.assertEqual(city.rent_for(self.game, utilities[0], 7), 700)
         self.game['assets'] = {t: {'owner': 0, 'level': 0} for t in stations + utilities}
         self.assertEqual(city.allowed(self.game, 0)['upgrade'], [])
         # Landing on a rival utility charges by the roll that brought the player there.
@@ -243,7 +243,17 @@ class MonopolyRulesTests(unittest.TestCase):
         self.game['players'][0]['position'] = (target - 5) % 40
         with patch.object(city.random, 'randint', side_effect=[2, 3]):
             self.act(0, 'roll')
-        self.assertEqual(self.game['players'][1]['cash'], 1200 + 20)
+        self.assertEqual(self.game['players'][1]['cash'], 15000 + 200)
+
+    def test_prices_match_the_classic_layout_and_old_saves_scale_up(self):
+        self.assertEqual([city.BOARD[i]['price'] for i in (1, 3, 5, 12, 39)], [600, 600, 2000, 1500, 4000])
+        self.assertEqual(self.game['players'][0]['cash'], 15000)
+        old = json.loads(json.dumps(self.game))
+        old.pop('economy')
+        old['players'][0]['cash'] = 1234
+        city.restore(old)
+        city.restore(old)
+        self.assertEqual(old['players'][0]['cash'], 12340)
 
     def test_bot_party_reaches_end(self):
         self.assertTrue(monopoly_check())

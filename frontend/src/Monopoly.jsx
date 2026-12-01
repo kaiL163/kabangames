@@ -40,15 +40,17 @@ const PROPERTY_MARKS = {
   39: 'M4 18h16m-14-4h12m-9-2a3 3 0 0 1 6 0m-3-8v3m-6 0 2 2m10-2-2 2',
 }
 const money = value => `${Number(value).toLocaleString('ru-RU')} ₭`
+// Board labels are narrow: 2 400 becomes 2,4k, like price tags in the shop.
+const short = value => value >= 1000 ? `${(value / 1000).toLocaleString('ru-RU', {maximumFractionDigits: 1})}k` : String(value)
 const roomPath = code => `/lobby/${code}/game/monopoly`
 const KIND_LABELS = {start: 'Старт', event: 'Шанс', tax: 'Городской сбор', bonus: 'Премия', detention: 'Тюрьма',
   inspection: 'Арест', rest: 'Парк'}
-const KIND_TEXT = {tax: 'Заплати в казну 80 ₭.', bonus: 'Получи из казны 65 ₭.'}
+const KIND_TEXT = {tax: 'Заплати в казну 1 000 ₭.', bonus: 'Получи из казны 650 ₭.'}
 const groupTiles = (game, group) => game.board.flatMap((tile, index) => tile.group === group ? [String(index)] : [])
 const ownsGroup = (game, owner, group) => groupTiles(game, group).every(id => game.assets[id]?.owner === owner)
 // Mirrors backend rent_for(): stations by how many the owner holds, utilities by the dice, streets by group and upgrades.
-const STATION_RENT = [25, 50, 100, 200]
-const UTILITY_FACTOR = [4, 10]
+const STATION_RENT = [250, 500, 1000, 2000]
+const UTILITY_FACTOR = [40, 100]
 const ownedIn = (game, owner, group) => groupTiles(game, group).filter(id => game.assets[id]?.owner === owner).length
 function rentFor(game, index) {
   const tile = game.board[index]
@@ -61,9 +63,9 @@ function rentFor(game, index) {
 }
 const rentText = value => typeof value === 'number' ? money(value) : `сумма кубиков ${value.slice(2)}`
 const MODES = {
-  classic: {label: 'Классика', note: '1 200 ₭ на старте и до 24 кругов. Спокойная партия с торговлей.',
+  classic: {label: 'Классика', note: '15 000 ₭ на старте и до 24 кругов. Спокойная партия с торговлей.',
     icon: 'M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm1.5 4.5h.01m7 0h.01M12 12h.01m-3.5 3.5h.01m7 0h.01'},
-  fast: {label: 'Быстрая партия', note: '850 ₭ на старте и до 12 кругов. Меньше денег — смелее решения.',
+  fast: {label: 'Быстрая партия', note: '10 000 ₭ на старте и до 12 кругов. Меньше денег — смелее решения.',
     icon: 'M13 3 5 13h6l-1 8 8-10h-6l1-8Z'},
 }
 const BOT_ICON = 'M9 4h6m-3 0v3M6 7h12a2 2 0 0 1 2 2v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V9a2 2 0 0 1 2-2Zm3 5h.01M15 12h.01M9.5 16h5'
@@ -531,8 +533,8 @@ function Board({game, selected, onSelect, trade, controls, children, moving = fa
         <span className="mp-tile-name">{tile.name}</span>
         </span>
         {tile.price && (asset
-          ? <small className="mp-price is-owned" title={`Аренда · ${game.players[asset.owner].name}`}>{rent}{typeof rent === 'number' && <span> ₭</span>}</small>
-          : <small className="mp-price">{tile.price}<span> ₭</span></small>)}
+          ? <small className="mp-price is-owned" title={`Аренда · ${game.players[asset.owner].name}`}>{typeof rent === 'number' ? short(rent) : rent}</small>
+          : <small className="mp-price">{short(tile.price)}</small>)}
         {asset?.level > 0 && <span className="mp-upgrades" aria-label={`Улучшений: ${asset.level}`}>◆ {asset.level}</span>}
         <span className="mp-tokens">{game.players.map((player, seat) =>
           player.position === index && !player.eliminated
@@ -576,7 +578,7 @@ function Auction({game, action, busy}) {
   const {auction, legal} = game
   const leader = game.players[auction.leader]
   const cash = game.me === null ? 0 : game.players[game.me].cash
-  const quick = legal.bid ? [...new Set([legal.bid, legal.bid + 50, legal.bid + 100])].filter(price => price <= cash) : []
+  const quick = legal.bid ? [...new Set([legal.bid, legal.bid + 500, legal.bid + 1000])].filter(price => price <= cash) : []
   const tile = game.board[auction.tile]
   return <section className="mp-panel mp-action" aria-label="Аукцион">
     <h2>Аукцион: {tile.name} <Clock deadline={game.deadline}/></h2>
@@ -893,8 +895,8 @@ function Feed({game, busy, action}) {
 
 const RENT_STEPS = [['База', 1], ['Вся группа', 2], ['◆', 4], ['◆◆', 6], ['◆◆◆', 8]]
 const CELLS = [
-  ['➜', 'Старт', '+200 ₭', 'good'], ['?', 'Шанс', 'карта', ''], ['₽', 'Сбор', '−80 ₭', 'bad'],
-  ['★', 'Премия', '+65 ₭', 'good'], ['♧', 'Парк', 'отдых', ''], ['↪', 'Арест', 'в тюрьму', 'bad'],
+  ['➜', 'Старт', '+2 000 ₭', 'good'], ['?', 'Шанс', 'карта', ''], ['₽', 'Сбор', '−1 000 ₭', 'bad'],
+  ['★', 'Премия', '+650 ₭', 'good'], ['♧', 'Парк', 'отдых', ''], ['↪', 'Арест', 'в тюрьму', 'bad'],
 ]
 
 function RuleCard({icon, title, children, wide = false}) {
@@ -906,7 +908,7 @@ function RuleCard({icon, title, children, wide = false}) {
 
 function RulesSheet({game}) {
   const fast = game.settings?.rules === 'fast'
-  const cash = fast ? 850 : 1200
+  const cash = fast ? 10000 : 15000
   const rounds = game.max_turns && game.players?.length ? Math.round(game.max_turns / game.players.length) : fast ? 12 : 24
   return <div className="mp-rules">
     <RuleCard icon="🏆" title="Цель" wide>
@@ -959,7 +961,7 @@ function RulesSheet({game}) {
         <div><b>1 служба</b><span>🎲 × 4</span><small>сумма кубиков</small></div>
         <div><b>Обе службы</b><span>🎲 × 10</span><small>сумма кубиков</small></div>
       </div>
-      <p>Выпало 7 — платишь 28 или 70 ₭. Без улучшений.</p>
+      <p>Выпало 7 — платишь 280 или 700 ₭. Без улучшений.</p>
     </RuleCard>
 
     <RuleCard icon="🗺" title="Особые клетки" wide>
@@ -972,7 +974,7 @@ function RulesSheet({game}) {
       <p className="mp-rule-lead">Выйти можно:</p>
       <div className="mp-rule-ways">
         <span><span className="mp-rule-dice is-small"><Die value={2}/><Die value={2}/></span>дубль</span>
-        <span><b>{money(game.bail ?? 50)}</b>залог</span>
+        <span><b>{money(game.bail ?? 500)}</b>залог</span>
         <span><b>🎫</b>карта</span>
       </div>
       <p>Три попытки — потом платишь и идёшь.</p>
