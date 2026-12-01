@@ -877,6 +877,105 @@ function Feed({game, busy, action}) {
   </section>
 }
 
+const RENT_STEPS = [['База', 1], ['Вся группа', 2], ['◆', 4], ['◆◆', 6], ['◆◆◆', 8]]
+const CELLS = [
+  ['➜', 'Старт', '+200 ₭', 'good'], ['?', 'Шанс', 'карта', ''], ['₽', 'Сбор', '−80 ₭', 'bad'],
+  ['★', 'Премия', '+65 ₭', 'good'], ['♧', 'Парк', 'отдых', ''], ['↪', 'Арест', 'в тюрьму', 'bad'],
+]
+
+function RuleCard({icon, title, children, wide = false}) {
+  return <section className={`mp-rule${wide ? ' is-wide' : ''}`}>
+    <h3><span aria-hidden="true">{icon}</span>{title}</h3>
+    {children}
+  </section>
+}
+
+function RulesSheet({game}) {
+  const fast = game.settings?.rules === 'fast'
+  const cash = fast ? 850 : 1200
+  const rounds = game.max_turns && game.players?.length ? Math.round(game.max_turns / game.players.length) : fast ? 12 : 24
+  return <div className="mp-rules">
+    <RuleCard icon="🏆" title="Цель" wide>
+      <div className="mp-rule-goal">
+        <div><b>{money(cash)}</b><small>на старте</small></div>
+        <i aria-hidden="true">→</i>
+        <div><b>Последний</b><small>в игре</small></div>
+        <span>или</span>
+        <div><b>Богаче всех</b><small>через {rounds} кругов</small></div>
+      </div>
+      <p>Богатство = деньги + улицы + улучшения.</p>
+    </RuleCard>
+
+    <RuleCard icon="🎲" title="Ход">
+      <div className="mp-rule-flow">
+        <span className="mp-rule-dice"><Die value={3}/><Die value={4}/></span><i aria-hidden="true">→</i>
+        <span className="mp-rule-token"><BoarToken color={COLORS[0]}/></span><i aria-hidden="true">→</i>
+        <span className="mp-rule-chip">клетка</span>
+      </div>
+      <ul className="mp-rule-list">
+        <li><span className="mp-rule-dice is-small"><Die value={5}/><Die value={5}/></span> Дубль — ходишь ещё раз</li>
+        <li><b className="is-bad">3 дубля</b> подряд — в тюрьму</li>
+      </ul>
+    </RuleCard>
+
+    <RuleCard icon="🏠" title="Улицы">
+      <div className="mp-rule-split">
+        <div><b>Свободная</b><span>Купи</span><small>или отдай на аукцион</small></div>
+        <div className="is-bad"><b>Чужая</b><span>Плати аренду</span><small>владельцу</small></div>
+      </div>
+    </RuleCard>
+
+    <RuleCard icon="📈" title="Аренда растёт" wide>
+      <div className="mp-rule-rent" role="img" aria-label="Аренда: база ×1, вся группа ×2, улучшения ×4, ×6, ×8">
+        {RENT_STEPS.map(([label, factor]) => <div key={label} style={{'--h': factor / 8}}>
+          <b>×{factor}</b><i/><small>{label}</small>
+        </div>)}
+      </div>
+      <p>Собери <b>всю группу одного цвета</b> — аренда ×2 и можно строить до трёх улучшений ◆.</p>
+    </RuleCard>
+
+    <RuleCard icon="🗺" title="Особые клетки" wide>
+      <div className="mp-rule-cells">{CELLS.map(([icon, name, effect, tone]) => <div key={name} className={tone ? `is-${tone}` : undefined}>
+        <span aria-hidden="true">{icon}</span><b>{name}</b><small>{effect}</small>
+      </div>)}</div>
+    </RuleCard>
+
+    <RuleCard icon="▥" title="Тюрьма">
+      <p className="mp-rule-lead">Выйти можно:</p>
+      <div className="mp-rule-ways">
+        <span><span className="mp-rule-dice is-small"><Die value={2}/><Die value={2}/></span>дубль</span>
+        <span><b>{money(game.bail ?? 50)}</b>залог</span>
+        <span><b>🎫</b>карта</span>
+      </div>
+      <p>Три попытки — потом платишь и идёшь.</p>
+    </RuleCard>
+
+    <RuleCard icon="💸" title="Нет денег">
+      <div className="mp-rule-flow is-column">
+        <span className="mp-rule-chip">Продай улицу банку за ½</span>
+        <i aria-hidden="true">↓</i>
+        <span className="mp-rule-chip is-bad">Не хватило — банкротство</span>
+      </div>
+    </RuleCard>
+
+    <RuleCard icon="🤝" title="Обмен">
+      <div className="mp-rule-flow is-column">
+        <span className="mp-rule-chip">Нажми на карточку игрока</span>
+        <i aria-hidden="true">↓</i>
+        <span className="mp-rule-chip">Улицы + доплата</span>
+        <i aria-hidden="true">↓</i>
+        <span className="mp-rule-answers"><em className="is-good">Принять</em><em>Встречное</em><em className="is-bad">Нет</em></span>
+      </div>
+      <p>Сделку видят только двое.</p>
+    </RuleCard>
+
+    <RuleCard icon="⏱" title="Таймер">
+      <p className="mp-rule-lead"><b>{game.settings?.seconds ?? 60} сек</b> на решение.</p>
+      <p>Пропустил 2 хода — за тебя играет бот, пока не вернёшься.</p>
+    </RuleCard>
+  </div>
+}
+
 function useAttention(text) {
   useEffect(() => {
     if (!text) return
@@ -1012,12 +1111,8 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
         {selected !== null && <TileCard key={selected} {...{game, selected, anchor, busy}} action={async (...args) => {
           if (await action(...args)) setSelected(null)
         }} close={() => setSelected(null)}/>}
-        {rules && <CaseDialog title="Правила города" onClose={() => setRules(false)} className="mp-dialog">
-          <p>Бросай два кубика. Дубль даёт следующий ход подряд, а третий дубль отправляет в тюрьму. Свободный объект можно купить или отправить на общий аукцион. Чужой объект требует аренду.</p>
-          <p>Порядок ходов решает жребий. Собери группу, чтобы удвоить базовую аренду и открыть до трёх улучшений на каждом объекте.</p>
-          <p>Чтобы предложить обмен, нажми на карточку игрока. Предложения видят только двое участников сделки, переговоры могут идти между разными парами одновременно. На входящее предложение можно ответить встречным.</p>
-          <p>Если игрок два хода подряд не успевает по таймеру, за него временно ходит бот. Любое его действие возвращает управление.</p>
-          <p>Если не хватает на платёж, продай имущество. При банкротстве кредитор получает оставшиеся активы. Побеждает последний действующий игрок или самый богатый к лимиту ходов. Равный капитал означает ничью.</p>
+        {rules && <CaseDialog title="Как играть" onClose={() => setRules(false)} className="mp-dialog mp-rules-dialog" wide>
+          <RulesSheet game={game}/>
         </CaseDialog>}
       </>}
   </main>
