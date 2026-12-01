@@ -5,9 +5,9 @@ import secrets
 import time
 
 try:
-    from .spy_locations import LOCATIONS,HEADS
+    from .spy_locations import LOCATIONS,HEADS,GENERIC
 except ImportError:
-    from spy_locations import LOCATIONS,HEADS
+    from spy_locations import LOCATIONS,HEADS,GENERIC
 QUESTIONS=['Здесь обычно тихо или шумно?','Что здесь можно увидеть?','В какой одежде сюда приходят?','Ты бы хотел здесь работать?']
 TALK=('ask','answer','discuss')  # phases where people talk and may call an early vote
 JUDGE_SECONDS=45
@@ -56,7 +56,7 @@ def matches(guess,location):
     guess,place,head=normalize(guess),normalize(location),normalize(HEADS.get(location,location))
     if not guess:return False
     if any(guess==text or distance(guess,text)<=(1 if len(text)<=6 else 2) for text in (place,head)):return True
-    words=[word for word in head.split() if len(word)>=5]
+    words=[word for word in head.split() if len(word)>=5 and word not in GENERIC]
     return any(word==part or len(part)>=5 and distance(word,part)<=1 for word in words for part in guess.split())
 
 def update(room):
