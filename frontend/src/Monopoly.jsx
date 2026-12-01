@@ -660,6 +660,10 @@ function TradeComposer({game, partner, busy, action, close, error, initial}) {
     return current.includes(id) ? current.filter(tile => tile !== id) : [...current, id]
   })
   const canSend = game.legal.offer && !game.players[partner].eliminated
+  // Nobody gives more than twice what they get: a street costs at most double its price.
+  const worth = (list, cash) => list.reduce((sum, id) => sum + (game.board[id].price || 0), Number(cash) || 0)
+  const outgoing = worth(mine, give), incoming = worth(theirs, take)
+  const unfair = (outgoing || incoming) && (outgoing > 2 * incoming || incoming > 2 * outgoing)
   return <CaseDialog title={`${initial ? 'Встречное предложение' : 'Обмен'} · ${game.players[partner].name}`} onClose={close} className="mp-trade-dialog">
     <form className="mp-form mp-trade-form" onSubmit={async event => {
       event.preventDefault()
@@ -688,9 +692,14 @@ function TradeComposer({game, partner, busy, action, close, error, initial}) {
           </section>)}
         </div>
       </div>
+      <p className={`mp-trade-balance${unfair ? ' is-bad' : ''}`} role="status">
+        Ты отдаёшь <b>{money(outgoing)}</b> · получаешь <b>{money(incoming)}</b>
+        {unfair ? <span>Так нельзя: одна сторона отдаёт больше, чем вдвое. Максимум — {money(2 * Math.min(outgoing, incoming))}.</span>
+          : <small>Поле можно отдать или купить максимум за двойную цену.</small>}
+      </p>
       {error && <p className="mp-error" role="alert">{error}</p>}
       {!canSend && <p role="status">Обмен сейчас недоступен. Выбор можно сохранить в открытом окне.</p>}
-      <button className="mp-primary" disabled={busy || !canSend || !(mine.length || theirs.length || Number(give) || Number(take))}>Предложить обмен</button>
+      <button className="mp-primary" disabled={busy || !canSend || unfair || !(mine.length || theirs.length || Number(give) || Number(take))}>Предложить обмен</button>
     </form>
   </CaseDialog>
 }

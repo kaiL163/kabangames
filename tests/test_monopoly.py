@@ -31,12 +31,12 @@ class MonopolyRulesTests(unittest.TestCase):
         self.land()
         self.assertEqual(self.game['phase'], 'buy')
         self.act(0, 'buy')
-        self.act(0, 'offer', tile='3', target=1, price=125)
+        self.act(0, 'offer', tile='3', target=1, price=400)
         self.game = self.room['monopoly'] = json.loads(json.dumps(self.game))
         self.assertTrue(city.view(self.room, 'guest')['legal']['accept'])
         self.act(1, 'accept')
         self.assertEqual(self.game['assets']['3']['owner'], 1)
-        self.assertEqual([player['cash'] for player in self.game['players']], [14525, 14875])
+        self.assertEqual([player['cash'] for player in self.game['players']], [14800, 14600])
         self.assertNotIn('token', city.view(self.room, 'guest')['players'][0])
         self.assertNotIn('account', city.view(self.room, 'guest')['players'][0])
 
@@ -188,7 +188,7 @@ class MonopolyRulesTests(unittest.TestCase):
 
     def test_surrender_cancels_outstanding_offer(self):
         self.game['assets'] = {'3': {'owner': 0, 'level': 0}}
-        self.act(0, 'offer', give_tiles=['3'], take_cash=100, target=1)
+        self.act(0, 'offer', give_tiles=['3'], take_cash=400, target=1)
         self.act(0, 'surrender')
         self.assertEqual(self.game['deals'], [])
         self.assertEqual(self.game['winners'], [1])
@@ -201,9 +201,9 @@ class MonopolyRulesTests(unittest.TestCase):
         with patch.object(city.random, 'shuffle', lambda items: None):
             city.start(self.room, 100)
         self.game['assets'] = {'1': {'owner': 0, 'level': 0}, '3': {'owner': 1, 'level': 0}, '6': {'owner': 2, 'level': 0}}
-        self.act(0, 'offer', give_tiles=['1'], take_cash=100, target=1)
+        self.act(0, 'offer', give_tiles=['1'], take_cash=400, target=1)
         self.act(2, 'offer', give_tiles=['6'], take_tiles=['3'], target=1)
-        self.act(0, 'offer', give_tiles=['1'], take_cash=150, target=1)
+        self.act(0, 'offer', give_tiles=['1'], take_cash=500, target=1)
         self.assertEqual(len(self.game['deals']), 2)
         self.assertEqual(len(city.view(self.room, 'guest')['deals']), 2)
         self.assertEqual(len(city.view(self.room, 'owner')['deals']), 1)
@@ -321,6 +321,16 @@ class MonopolyRulesTests(unittest.TestCase):
         self.game['active'], self.game['doubles'] = 0, 0
         city.next_turn(self.game, 106)
         self.assertNotIn('3', self.game['assets'])
+
+    def test_street_costs_at_most_double_in_a_deal(self):
+        self.game['assets'] = {'3': {'owner': 0, 'level': 0}, '39': {'owner': 1, 'level': 0}}
+        for terms in (dict(give_tiles=['3'], take_cash=1300), dict(give_cash=1300, take_tiles=[]),
+                      dict(give_tiles=['3'], take_tiles=['39']), dict(give_tiles=['3'], take_cash=200)):
+            with self.assertRaises(ValueError):
+                self.act(0, 'offer', target=1, **terms)
+        self.act(0, 'offer', give_tiles=['3'], take_cash=1200, target=1)
+        self.act(0, 'offer', give_tiles=['3'], give_cash=1400, take_tiles=['39'], target=1)
+        self.assertEqual(len(self.game['deals']), 1)
 
     def test_deal_results_are_announced(self):
         self.game['assets'] = {'3': {'owner': 0, 'level': 0}}

@@ -586,6 +586,17 @@ def deal_terms(deal):
                 give_cash=0, take_cash=deal['price'])
 
 
+def deal_value(tiles, cash):
+    return cash + sum(PROPERTIES[tile]['price'] for tile in tiles)
+
+
+def fair_deal(deal):
+    """Nobody gives more than twice what they get: a street costs at most double its price, in cash, streets or both."""
+    give = deal_value(deal['give_tiles'], deal['give_cash'])
+    take = deal_value(deal['take_tiles'], deal['take_cash'])
+    return give <= 2 * take and take <= 2 * give
+
+
 def valid_deal(game, deal):
     terms = deal_terms(deal)
     seller, buyer = terms['seller'], terms['buyer']
@@ -729,6 +740,7 @@ def move(game, seat, body, now, *, auto=False):
         deal = dict(id=secrets.token_hex(6), seller=seat, buyer=target, give_tiles=give_tiles, take_tiles=take_tiles,
                     give_cash=give_cash, take_cash=take_cash, turn=game['turn'])
         require(valid_deal(game, deal), 'Проверь владельцев улиц и балансы участников.')
+        require(fair_deal(deal), 'Нельзя отдать больше, чем вдвое против полученного: поле стоит максимум двойную цену.')
         # One open offer per pair: a new one replaces the previous proposal to the same player.
         game['deals'] = [item for item in deals(game) if not (item['seller'] == seat and item['buyer'] == target)]
         require(len(game['deals']) < MAX_DEALS, 'Слишком много открытых предложений.')
