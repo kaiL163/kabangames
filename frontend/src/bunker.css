@@ -170,3 +170,10 @@
 .bk-vote-cell{position:sticky;left:190px;z-index:1;background:var(--bk-block)}
 @media(max-width:560px){.bk-vote-cell{left:150px}}
 .bk-table tbody th,.bk-table thead th:first-child{width:190px;max-width:190px;box-sizing:border-box}.bk-name{overflow:hidden;text-overflow:ellipsis}@media(max-width:560px){.bk-table tbody th,.bk-table thead th:first-child{width:150px;max-width:150px}}
+/* Full width: the room uses the whole screen, side gutters only. */
+.bk-wrap,.bk-page .game-bar{width:calc(100% - 48px);max-width:none}
+.bk-wrap.has-host{grid-template-columns:minmax(0,1fr) 320px}
+.bk-table{min-width:100%}
+.bk-table-wrap .bk-table:not(.is-compact){min-width:max(100%,1080px)}
+.bk-traits{column-gap:clamp(32px,5vw,96px)}
+@media(max-width:560px){.bk-wrap,.bk-page .game-bar{width:calc(100% - 20px)}}
