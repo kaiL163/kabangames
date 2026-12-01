@@ -108,8 +108,8 @@ function Hoof({color, innerRef}) {
 function flight(index, end) {
   const [ex, ey] = end, side = index ? 1 : -1
   const points = index
-    ? [[0, -3.05, .9, 1.3], [.15, -2.75, .6, 1.5], [.36, -.8, -.4, 2.1], [.5, 1.25, -.25, 0], [.64, .56, -.02, .45], [.8, ex + .2, ey + .05, 0], [.9, ex + .05, ey, .12], [1, ex, ey, 0]]
-    : [[0, -3.2, 1, 1.1], [.15, -2.9, .75, 1.3], [.38, -1.6, .1, 2.4], [.54, -1.15, .2, 0], [.64, -.56, .02, .4], [.77, ex - .18, ey + .04, 0], [.9, ex - .05, ey, .1], [1, ex, ey, 0]]
+    ? [[0, -3.05, .5, .9], [.15, -2.75, .35, 1.1], [.36, -.8, -.2, 1.5], [.5, 1.25, -.15, 0], [.64, .56, -.02, .35], [.8, ex + .2, ey + .05, 0], [.9, ex + .05, ey, .1], [1, ex, ey, 0]]
+    : [[0, -3.2, .6, .8], [.15, -2.9, .45, 1], [.38, -1.6, .05, 1.6], [.54, -1.15, .1, 0], [.64, -.56, .02, .3], [.77, ex - .18, ey + .04, 0], [.9, ex - .05, ey, .08], [1, ex, ey, 0]]
   return points.map(([offset, x, y, z]) => ({offset, x, y, z, side}))
 }
 
@@ -124,7 +124,7 @@ export function DiceThrow({values, animate, color = '#c0533a'}) {
   // Where the dice come to rest and how they lie: random but fixed for this throw.
   const pose = useMemo(() => values.map((value, index) => {
     const [x, y] = UP[value]
-    return {end: [(index ? .78 : -.78) + rand(-.12, .12), rand(-.18, .18)], spin: rand(-28, 28), rx: x, ry: y,
+    return {end: [(index ? .8 : -.8) + rand(-.1, .1), rand(-.12, .12)], spin: rand(-14, 14), rx: x, ry: y,
       turns: [index ? 3 : -3, index ? -2 : 2, index ? 2 : -1]}
   }), [values[0], values[1]])
   const finalCube = ({rx, ry, spin}) => `rotateZ(${spin}deg) rotateX(${rx}deg) rotateY(${ry}deg)`
