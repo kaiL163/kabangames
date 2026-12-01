@@ -25,6 +25,9 @@ def draw(g,key,values):
         g['decks'][key]=random.sample(values,len(values))
     return g['decks'][key].pop()
 
+FACTS_SECONDS=300
+FACTS_VOTE_SECONDS=60
+
 def people(room): return {room['host']:room['host_name'],**{k:p['name'] for k,p in room['players'].items()}}
 def start(room,mode,rounds=10):
     if mode=='spy':return spy_game.start(room,rounds)
@@ -34,12 +37,30 @@ def start(room,mode,rounds=10):
     if len(people(room))<minimum: raise ValueError(f'Нужно минимум {minimum} игрока, включая ведущего')
     game={'id':mode,'title':TITLES[mode],'instance':secrets.token_urlsafe(12),'round':0,'phase':'result','scores':{},'story':[],'total_rounds':rounds}
     room['party']=game
+    if mode=='twotruths':return start_facts(room)
     next_round(room)
+def start_facts(room):
+    """Everyone writes their three statements at the same time, then the sets are guessed one by one."""
+    g=room['party'];players=people(room)
+    for token,name in players.items():g['scores'].setdefault(token,{'name':name,'score':0})
+    g.update(phase='write',eligible=players,sets={},queue=[],votes={},choices=[],actor=None,lie=None,total_rounds=len(players),deadline=time.time()+FACTS_SECONDS)
+def facts_author(g):
+    g['round']+=1;g['actor']=g['queue'][g['round']-1];own=g['sets'][g['actor']]
+    choices=[{'id':secrets.token_urlsafe(8),'text':fact,'is_lie':i==own['lie']} for i,fact in enumerate(own['facts'])];random.shuffle(choices)
+    g.update(phase='vote',votes={},choices=choices,lie=next(c['id'] for c in choices if c['is_lie']),deadline=time.time()+FACTS_VOTE_SECONDS)
+def facts_voting(g):
+    g['queue']=[token for token in g['eligible'] if token in g['sets']];g['total_rounds']=len(g['queue']);g['round']=0
+    if g['queue']:facts_author(g)
+    else:g.update(phase='finished',deadline=None)
 def next_round(room):
     g=room['party']; mode=g['id']
     if mode=='spy':return spy_game.next_round(room)
     if mode=='reaction':return reaction.next_round(room)
     if g['phase']!='result': raise ValueError('Дождитесь окончания раунда')
+    if mode=='twotruths':
+        if g['round']>=len(g['queue']):g['phase']='finished'
+        else:facts_author(g)
+        return
     if g['round']>=g['total_rounds']: g['phase']='finished'; return
     players=people(room)
     minimum=3 if mode in ('twotruths','who') else 2
@@ -84,6 +105,8 @@ def update(room):
             g['story'].append({'prompt':g['prompt'],'answer':g['choices'][0]['text'] if g['choices'] else 'Никто не написал продолжение'})
             g['phase']='result'
         else:g.update(phase='vote',deadline=time.time()+45)
+    elif g['phase']=='write' and g['id']=='twotruths':
+        if time.time()>=g['deadline'] or set(g['eligible'])<=set(g['sets']):facts_voting(g)
     elif g['phase']=='write' and time.time()>=g['deadline']:g['phase']='result'
     if g['phase']=='vote':
         voters=set(g['eligible'])-({g['actor']} if g['id']=='twotruths' else set())
@@ -93,7 +116,10 @@ def action(room,token,kind,value='',facts=None,lie=None):
     if room['party']['id']=='reaction':return reaction.action(room,token,kind,value)
     update(room);g=room['party'];mode=g['id'];phase=g['phase']
     if token not in g['eligible']: raise ValueError('Вы присоединитесь со следующего раунда')
-    if kind=='skip' and (token==g['actor'] or token==room['host']) and mode in ('truth','twotruths') and phase in ('choose','challenge','write'):
+    if mode=='twotruths' and kind=='skip' and token==room['host'] and phase=='write':
+        # The host may stop waiting; whoever is ready gets guessed.
+        facts_voting(g);return
+    if kind=='skip' and (token==g['actor'] or token==room['host']) and mode=='truth' and phase in ('choose','challenge'):
         g['phase']='result';return
     if mode=='screenwriter' and kind=='write' and phase=='write':
         if token in g['answers']:raise ValueError('Продолжение уже отправлено')
@@ -110,15 +136,16 @@ def action(room,token,kind,value='',facts=None,lie=None):
         if kind=='choose' and phase=='choose' and value in ('truth','dare'):
             g['phase']='challenge';g['prompt']=draw(g,value,TRUTHS if value=='truth' else DARES);g['choice']=value;return
         if kind=='done' and phase=='challenge':g['phase']='result';return
-    if mode=='twotruths' and token==g['actor'] and kind=='facts' and phase=='write':
+    if mode=='twotruths' and kind=='facts' and phase=='write':
         facts=[x.strip() for x in (facts or [])]
         if len(facts)!=3 or any(not x or len(x)>120 for x in facts) or lie not in (0,1,2):raise ValueError('Напишите три факта и отметьте ложь')
         if len(set(x.casefold() for x in facts))<3:raise ValueError('Факты должны отличаться')
-        choices=[{'id':secrets.token_urlsafe(8),'text':fact,'is_lie':i==lie} for i,fact in enumerate(facts)];random.shuffle(choices)
-        g.update({'choices':choices,'lie':next(c['id'] for c in choices if c['is_lie']),'phase':'vote','deadline':time.time()+30});return
+        g['sets'][token]={'facts':facts,'lie':lie};update(room);return
+    if mode=='twotruths' and kind=='unready' and phase=='write':
+        g['sets'].pop(token,None);return
     if kind=='vote' and phase=='vote' and mode in ('twotruths','screenwriter','who'):
         if mode=='twotruths' and token==g['actor']:raise ValueError('Автор не голосует')
-        if token in g['votes']:raise ValueError('Вы уже проголосовали')
+        if token in g['votes'] and mode!='twotruths':raise ValueError('Вы уже проголосовали')
         selected=next((c for c in g['choices'] if c['id']==value),None)
         if not selected:raise ValueError('Вариант не найден')
         if mode in ('who','screenwriter') and selected['owner']==token:raise ValueError('За себя голосовать нельзя')
@@ -132,6 +159,10 @@ def view(room,token):
     update(room);mode=g['id'];phase=g['phase'];actor=g['actor']
     result={'game_id':mode,'title':g['title'],'instance':g['instance'],'round':g['round'],'total':g['total_rounds'],'phase':phase,'actor':g['eligible'].get(actor),'is_actor':actor==token,'eligible':token in g['eligible'],'remaining':max(0,int(g['deadline']-time.time()+.999)) if g['deadline'] else None,'scores':sorted(g['scores'].values(),key=lambda p:-p['score']),'voted':token in g['votes'],'votes_count':len(g['votes']),'players_count':len(g['eligible']),'story':g['story']}
     if mode=='screenwriter':result['submitted']=token in g.get('answers',{});result['submitted_count']=len(g.get('answers',{}))
+    if mode=='twotruths':
+        mine=g.get('sets',{}).get(token)
+        result.update(submitted=bool(mine),my_set=mine,submitted_count=len(g.get('sets',{})),my_vote=g['votes'].get(token),
+                      ready_names=[g['eligible'][t] for t in g['eligible'] if t in g.get('sets',{})],waiting_names=[g['eligible'][t] for t in g['eligible'] if t not in g.get('sets',{})])
     if mode=='croc':
         if token==actor or phase=='result':result['word']=g['word']
         if phase=='result':result['guesser']=g['eligible'].get(g['guesser'])

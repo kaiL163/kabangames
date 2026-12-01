@@ -137,3 +137,12 @@ body.camera-dock-active .page-shell,body.camera-dock-active .game-page,body.came
 .account-panel .account-danger>.text-button:enabled:hover{border-color:#b65e54;background:#f8dfda}
 .detective-app .dc-notice button,.detective-app .dc-footer button{color:#32483b}
 @media(max-width:480px){.home-join,.back-link,.account-panel .text-button{min-height:44px}}
+
+.camera-tools .camera-fold{padding:9px 11px;font-size:14px;line-height:1;background:transparent}
+.camera-tools.is-folded{border-radius:14px}
+.camera-tools .camera-unfold{position:relative;display:grid;place-items:center;padding:6px;background:transparent;border-radius:13px}
+.camera-tools .camera-unfold .my-camera-icon{display:grid;width:34px;height:34px}
+.camera-live-dot{position:absolute;top:5px;right:5px;width:9px;height:9px;border-radius:50%;background:#e2553d;box-shadow:0 0 0 2px #f8f7f0}
+.facts-form>div{padding:12px 14px;border-radius:14px;background:#f1f2ea;transition:background .2s}.facts-form>div.is-lie{background:#f7e3da}
+.facts-form .facts-lie{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;font-weight:600}
+.facts-ready ol{margin:0 0 16px;padding-left:22px;line-height:1.9}.facts-ready li.is-lie{color:#ad4e3a}

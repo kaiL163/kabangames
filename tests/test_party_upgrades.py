@@ -96,10 +96,39 @@ class PartyUpgradeTests(unittest.TestCase):
   r=room();party.start(r,'who',50);g=r['party'];own=next(c for c in g['choices'] if c['owner']=='host')
   with self.assertRaises(ValueError):party.action(r,'host','vote',own['id'])
   self.assertEqual(g['total_rounds'],50)
- def test_facts_get_two_minutes(self):
+ def test_facts_everyone_writes_for_five_minutes(self):
+  r=room()
+  with patch.object(party.time,'time',return_value=100):self._facts_flow(r)
+ def _facts_flow(self,r):
+  party.start(r,'twotruths')
+  g=r['party'];self.assertEqual(g['deadline'],400);self.assertEqual(g['phase'],'write')
+  tokens=list(party.people(r))
+  party.action(r,tokens[0],'facts',facts=['А','Б','В'],lie=1)
+  self.assertTrue(party.view(r,tokens[0])['submitted']);self.assertEqual(g['phase'],'write')
+  party.action(r,tokens[0],'unready');self.assertFalse(party.view(r,tokens[0])['submitted'])
+  for t in tokens:party.action(r,t,'facts',facts=[f'А {t}','Б','В'],lie=1)
+  self.assertEqual(g['phase'],'vote');self.assertEqual(g['total_rounds'],len(tokens))
+  self.assertTrue(all('is_lie' not in c for c in party.view(r,tokens[1])['choices']))
+ def test_facts_vote_can_change_until_everyone_voted(self):
+  r=room();party.start(r,'twotruths');g=r['party'];tokens=list(party.people(r))
+  for t in tokens:party.action(r,t,'facts',facts=[f'А {t}','Б','В'],lie=1)
+  voters=[t for t in tokens if t!=g['actor']];wrong=next(c['id'] for c in g['choices'] if c['id']!=g['lie'])
+  party.action(r,voters[0],'vote',wrong);party.action(r,voters[0],'vote',g['lie'])
+  self.assertEqual(party.view(r,voters[0])['my_vote'],g['lie']);self.assertEqual(g['phase'],'vote')
+  for t in voters[1:]:party.action(r,t,'vote',wrong)
+  self.assertEqual(g['phase'],'result');self.assertEqual(g['scores'][voters[0]]['score'],100)
+  with self.assertRaises(ValueError):party.action(r,voters[0],'vote',wrong)
+ def test_facts_timeout_skips_players_who_were_not_ready(self):
   r=room()
   with patch.object(party.time,'time',return_value=100):party.start(r,'twotruths')
-  self.assertEqual(r['party']['deadline'],220)
+  tokens=list(party.people(r))
+  with patch.object(party.time,'time',return_value=200):party.action(r,tokens[1],'facts',facts=['А','Б','В'],lie=0)
+  with patch.object(party.time,'time',return_value=401):party.update(r)
+  g=r['party'];self.assertEqual(g['queue'],[tokens[1]]);self.assertEqual(g['actor'],tokens[1])
+  with patch.object(party.time,'time',return_value=402):
+   for t in tokens:
+    if t!=tokens[1]:party.action(r,t,'vote',g['lie'])
+  party.next_round(r);self.assertEqual(g['phase'],'finished')
  def test_screenwriter_custom_text_anonymous_and_scored(self):
   r=room(3);party.start(r,'screenwriter',25);g=r['party']
   self.assertEqual(g['phase'],'write');self.assertEqual(g['total_rounds'],25)

@@ -104,6 +104,8 @@ def party_check(mode):
     tokens = list(party.people(room))
     for index in range(5):
         actor = game.get('actor')
+        if game['phase'] == 'finished':
+            break
         if mode == 'spy':
             spy_round(room, game)
         elif mode == 'reaction':
@@ -116,10 +118,19 @@ def party_check(mode):
             party.action(room, actor, 'choose', 'truth' if index % 2 == 0 else 'dare')
             party.action(room, actor, 'done')
         elif mode == 'twotruths':
-            party.action(room, actor, 'facts', facts=['Первый факт', 'Второй факт', 'Выдумка'], lie=2)
-            for token in tokens:
-                if token != actor:
-                    party.action(room, token, 'vote', game['lie'])
+            if index == 0:
+                check(game['phase'] == 'write', 'Все игроки должны писать факты одновременно.')
+                for token in tokens:
+                    party.action(room, token, 'facts', facts=[f'Первый факт {token}', 'Второй факт', 'Выдумка'], lie=2)
+                check(game['phase'] == 'vote', 'Голосование не началось, когда все готовы.')
+                actor = game['actor']
+            wrong = next(choice['id'] for choice in game['choices'] if choice['id'] != game['lie'])
+            voters = [token for token in tokens if token != actor]
+            for token in voters[:-1]:
+                party.action(room, token, 'vote', wrong)
+                party.action(room, token, 'vote', game['lie'])
+            check(game['phase'] == 'vote', 'Голосование закрылось раньше всех голосов.')
+            party.action(room, voters[-1], 'vote', game['lie'])
         else:
             if mode == 'screenwriter':
                 for token in tokens:

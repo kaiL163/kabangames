@@ -212,7 +212,7 @@ class PartyStart(Credentials):
 
 class PartyAction(Credentials):
     instance: str = Field(max_length=40)
-    round: int = Field(ge=1)
+    round: int = Field(ge=0)
     action: str = Field(max_length=20)
     value: str = Field(default='', max_length=500)
     facts: list[str] | None = Field(default=None, max_length=3)

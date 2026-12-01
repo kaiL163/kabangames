@@ -163,9 +163,11 @@ def step_party(room, bots):
     if mode == 'truth' and actor in bots and phase in ('choose', 'challenge'):
         party.action(room, actor, 'choose' if phase == 'choose' else 'done', 'truth')
         return 1
-    if mode == 'twotruths' and actor in bots and phase == 'write':
-        party.action(room, actor, 'facts', facts=['Люблю походы', 'Жил у моря', 'Был на Луне'], lie=2)
-        return 1
+    if mode == 'twotruths' and phase == 'write':
+        pending = [token for token in bots if token not in game['sets']]
+        for token in pending:
+            party.action(room, token, 'facts', facts=['Люблю походы', f'Меня зовут {game["eligible"][token]}', 'Был на Луне'], lie=2)
+        return len(pending)
     if mode == 'screenwriter' and phase == 'write':
         pending = [token for token in bots if token not in game['answers']]
         for token in pending:
