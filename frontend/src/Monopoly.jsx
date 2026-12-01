@@ -39,13 +39,13 @@ const PROPERTY_MARKS = {
   38: 'M3 18h18M5 18v-5h5V9h5V5h4v13m-9-2h3m2-4h2',
   39: 'M4 18h16m-14-4h12m-9-2a3 3 0 0 1 6 0m-3-8v3m-6 0 2 2m10-2-2 2',
 }
-const money = value => `${Number(value).toLocaleString('ru-RU')} ₭`
-// Board labels are narrow: 2 400 becomes 2,4k, like price tags in the shop.
-const short = value => value >= 1000 ? `${(value / 1000).toLocaleString('ru-RU', {maximumFractionDigits: 1})}k` : String(value)
+// The same money format everywhere, as on the board tags and in the server log: 15,000k.
+const money = value => `${Number(value).toLocaleString('en-US')}k`
+const short = money
 const roomPath = code => `/lobby/${code}/game/monopoly`
 const KIND_LABELS = {start: 'Старт', event: 'Шанс', tax: 'Городской сбор', bonus: 'Премия', detention: 'Тюрьма',
   inspection: 'Арест', rest: 'Парк'}
-const KIND_TEXT = {tax: 'Заплати в казну 1 000 ₭.', bonus: 'Получи из казны 650 ₭.'}
+const KIND_TEXT = {tax: 'Заплати в казну 1,000k.', bonus: 'Получи из казны 650k.'}
 const groupTiles = (game, group) => game.board.flatMap((tile, index) => tile.group === group ? [String(index)] : [])
 const ownsGroup = (game, owner, group) => groupTiles(game, group).every(id => game.assets[id]?.owner === owner)
 // Mirrors backend rent_for(): stations by how many the owner holds, utilities by the dice, streets by group and upgrades.
@@ -63,9 +63,9 @@ function rentFor(game, index) {
 }
 const rentText = value => typeof value === 'number' ? money(value) : `сумма кубиков ${value.slice(2)}`
 const MODES = {
-  classic: {label: 'Классика', note: '15 000 ₭ на старте и до 24 кругов. Спокойная партия с торговлей.',
+  classic: {label: 'Классика', note: '15,000k на старте и до 24 кругов. Спокойная партия с торговлей.',
     icon: 'M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm1.5 4.5h.01m7 0h.01M12 12h.01m-3.5 3.5h.01m7 0h.01'},
-  fast: {label: 'Быстрая партия', note: '10 000 ₭ на старте и до 12 кругов. Меньше денег — смелее решения.',
+  fast: {label: 'Быстрая партия', note: '10,000k на старте и до 12 кругов. Меньше денег — смелее решения.',
     icon: 'M13 3 5 13h6l-1 8 8-10h-6l1-8Z'},
 }
 const BOT_ICON = 'M9 4h6m-3 0v3M6 7h12a2 2 0 0 1 2 2v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V9a2 2 0 0 1 2-2Zm3 5h.01M15 12h.01M9.5 16h5'
@@ -895,8 +895,8 @@ function Feed({game, busy, action}) {
 
 const RENT_STEPS = [['База', 1], ['Вся группа', 2], ['◆', 4], ['◆◆', 6], ['◆◆◆', 8]]
 const CELLS = [
-  ['➜', 'Старт', '+2 000 ₭', 'good'], ['?', 'Шанс', 'карта', ''], ['₽', 'Сбор', '−1 000 ₭', 'bad'],
-  ['★', 'Премия', '+650 ₭', 'good'], ['♧', 'Парк', 'отдых', ''], ['↪', 'Арест', 'в тюрьму', 'bad'],
+  ['➜', 'Старт', '+2,000k', 'good'], ['?', 'Шанс', 'карта', ''], ['₽', 'Сбор', '−1,000k', 'bad'],
+  ['★', 'Премия', '+650k', 'good'], ['♧', 'Парк', 'отдых', ''], ['↪', 'Арест', 'в тюрьму', 'bad'],
 ]
 
 function RuleCard({icon, title, children, wide = false}) {
@@ -961,7 +961,7 @@ function RulesSheet({game}) {
         <div><b>1 служба</b><span>🎲 × 4</span><small>сумма кубиков</small></div>
         <div><b>Обе службы</b><span>🎲 × 10</span><small>сумма кубиков</small></div>
       </div>
-      <p>Выпало 7 — платишь 280 или 700 ₭. Без улучшений.</p>
+      <p>Выпало 7 — платишь 280k или 700k. Без улучшений.</p>
     </RuleCard>
 
     <RuleCard icon="🗺" title="Особые клетки" wide>

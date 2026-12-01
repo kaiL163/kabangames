@@ -27,6 +27,11 @@ STATION_RENT = (250, 500, 1000, 2000)
 UTILITY_FACTOR = (40, 100)
 
 
+def money(value):
+    """One money format everywhere, like the board tags: 15,000k."""
+    return f'{value:,}k'
+
+
 def property_tile(name, icon, group, price):
     tile = dict(name=name, icon=icon, group=group, kind='property',
                 price=price, rent=price // 5, upgrade=price // 2)
@@ -37,7 +42,7 @@ def property_tile(name, icon, group, price):
 
 BOARD = [
     dict(name='Старт', icon='➜', kind='start',
-         description=f'При проходе или попадании на эту клетку банк начисляет {START_BONUS} ₭.'),
+         description=f'При проходе или попадании на эту клетку банк начисляет {money(START_BONUS)}.'),
     property_tile('Лавка «Жёлудь»', '🌰', 'market', 90),
     property_tile('Рынок у реки', '🧺', 'market', 110),
     dict(name='Шанс', icon='?', kind='event', description='Возьми верхнюю карту колоды и выполни её указание.'),
@@ -48,7 +53,7 @@ BOARD = [
     property_tile('Кафе «Пятачок»', '☕', 'food', 160),
     property_tile('Пекарня «Крендель»', '🥨', 'food', 170),
     dict(name='Тюрьма', icon='▥', kind='detention',
-         description=f'Если попал сюда обычным ходом, ты в гостях. После ареста можно выйти за {BAIL} ₭, с картой освобождения или после дубля. Если за три броска дубль не выпал, оплати выход и передвинься на сумму последнего броска.'),
+         description=f'Если попал сюда обычным ходом, ты в гостях. После ареста можно выйти за {money(BAIL)}, с картой освобождения или после дубля. Если за три броска дубль не выпал, оплати выход и передвинься на сумму последнего броска.'),
     property_tile('Бистро «Каштан»', '🍲', 'food', 180),
     property_tile('Книжная «Полка»', '📚', 'culture', 190),
     property_tile('Театр «Фонарь»', '🎭', 'culture', 200),
@@ -99,11 +104,11 @@ for _position, _price in POSITION_PRICES.items():
 DETENTION = 10
 PROPERTIES = {str(i): tile for i, tile in enumerate(BOARD) if tile['kind'] == 'property'}
 CHANCE = {
-    'refund': ('Город вернул переплату по налогам. Получи 750 ₭.', 750),
-    'festival': ('Фестиваль принёс прибыль. Получи 1 000 ₭.', 1000),
-    'repairs': ('Пришёл счёт за ремонт. Заплати 600 ₭.', -600),
-    'fund': ('Взнос на озеленение. Заплати 450 ₭.', -450),
-    'start': (f'Вернись на «Старт» и получи {START_BONUS} ₭.', 0),
+    'refund': ('Город вернул переплату по налогам. Получи 750k.', 750),
+    'festival': ('Фестиваль принёс прибыль. Получи 1,000k.', 1000),
+    'repairs': ('Пришёл счёт за ремонт. Заплати 600k.', -600),
+    'fund': ('Взнос на озеленение. Заплати 450k.', -450),
+    'start': (f'Вернись на «Старт» и получи {money(START_BONUS)}.', 0),
     'jail': ('Отправляйся в тюрьму. Твой ход окончен.', 0),
     'release': ('Сохрани эту карту. Она пригодится для выхода из тюрьмы.', 0),
 }
@@ -374,7 +379,7 @@ def roll(game, now):
                 log(game, f"{player['name']} остаётся в тюрьме. Выпало {dice[0]} + {dice[1]}.")
                 next_turn(game, now)
             else:
-                log(game, f"{player['name']} должен заплатить {BAIL} ₭ за выход из тюрьмы.")
+                log(game, f"{player['name']} должен заплатить {money(BAIL)} за выход из тюрьмы.")
                 charge(game, BAIL, None, now, steps_after_payment=sum(dice))
             return
         player['detained'] = 0
@@ -399,7 +404,7 @@ def advance(game, steps, now):
     position = player['position'] + steps
     if position >= len(BOARD):
         player['cash'] += START_BONUS
-        log(game, f"{player['name']} проходит «Старт» и получает {START_BONUS:,} ₭.".replace(',', ' '), important=True)
+        log(game, f"{player['name']} проходит «Старт» и получает {money(START_BONUS)}.", important=True)
     player['position'] = position % len(BOARD)
     key = str(player['position'])
     tile = BOARD[player['position']]
@@ -412,7 +417,7 @@ def advance(game, steps, now):
             phase(game, 'buy', now)
         elif asset['owner'] != game['active']:
             rent = rent_for(game, key, sum(game.get('dice') or (0, 0)) or steps)
-            log(game, f"{player['name']} должен {rent} ₭ за аренду игроку {game['players'][asset['owner']]['name']}.", important=True)
+            log(game, f"{player['name']} должен {money(rent)} за аренду игроку {game['players'][asset['owner']]['name']}.", important=True)
             charge(game, rent, asset['owner'], now)
     elif kind == 'tax':
         charge(game, TAX, None, now)
@@ -430,7 +435,7 @@ def buy(game, seat, tile, price):
     require(tile not in game['assets'] and game['players'][seat]['cash'] >= price, 'Недостаточно денег для покупки.')
     game['players'][seat]['cash'] -= price
     game['assets'][tile] = dict(owner=seat, level=0)
-    log(game, f"{game['players'][seat]['name']} покупает «{PROPERTIES[tile]['name']}» за {price} ₭.", important=True)
+    log(game, f"{game['players'][seat]['name']} покупает «{PROPERTIES[tile]['name']}» за {money(price)}.", important=True)
 
 
 def open_auction(game, tile, now):
@@ -439,7 +444,7 @@ def open_auction(game, tile, now):
     seats = [i for i in active_seats(game) if i != game['active'] and game['players'][i]['cash'] >= start_price]
     phase(game, 'auction', now, 20)
     game['auction'] = dict(tile=tile, price=start_price, leader=None, seats=seats)
-    log(game, f"Аукцион: «{PROPERTIES[tile]['name']}», начальная цена {start_price} ₭. "
+    log(game, f"Аукцион: «{PROPERTIES[tile]['name']}», начальная цена {money(start_price)}. "
               f"{game['players'][game['active']]['name']} не участвует.")
     resolve_auction(game, now)
 
@@ -527,7 +532,7 @@ def sell(game, tile, seat):
     price = (spec['price'] + asset['level'] * spec['upgrade']) // 2
     game['players'][seat]['cash'] += price
     game['deals'] = [deal for deal in deals(game) if tile not in deal['give_tiles'] + deal['take_tiles']]
-    log(game, f"{game['players'][seat]['name']} продаёт банку «{spec['name']}» за {price} ₭.")
+    log(game, f"{game['players'][seat]['name']} продаёт банку «{spec['name']}» за {money(price)}.")
 
 
 def surrender(game, seat, now):
@@ -594,7 +599,7 @@ def move(game, seat, body, now, *, auto=False):
         require(legal['bid'] <= price <= player['cash'], 'Ставка изменилась или превышает баланс.')
         game['auction'].update(price=price, leader=seat)
         phase(game, 'auction', now, 20)
-        log(game, f"{player['name']} ставит {price} ₭.")
+        log(game, f"{player['name']} ставит {money(price)}.")
         resolve_auction(game, now)
     elif action == 'pass':
         game['auction']['seats'].remove(seat)
