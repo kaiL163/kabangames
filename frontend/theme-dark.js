@@ -9,8 +9,9 @@ import path from 'node:path'
 
 const DARK = ':where(:root[data-theme="dark"])'
 const SKIP_FILES = new Set(['boss.css']) // already a dark noir design in both themes
-// .tt-hat is already dark; captions over illustrations must stay light on the picture.
-const SKIP_SELECTOR = /\.tt-hat\b|\.party-hero-art\b/
+// .tt-hat is already dark; captions over illustrations must stay light on the picture;
+// coloured Codenames cards are the key itself and keep their colours.
+const SKIP_SELECTOR = /\.tt-hat\b|\.party-hero-art\b|\.cn-card\.is-(red|blue|green|assassin)\b/
 const COLOR_PROPS = /^(color|background|background-color|background-image|border(-(top|right|bottom|left|block|inline)(-(start|end))?)?(-color)?|outline|outline-color|box-shadow|text-shadow|filter|fill|stroke|stop-color|flood-color|caret-color|text-decoration|text-decoration-color|column-rule|accent-color|scrollbar-color|-webkit-text-stroke|-webkit-text-stroke-color|-webkit-tap-highlight-color|--.+)$/
 const SHORTHAND = /^(border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|background|outline|text-decoration|column-rule)$/
 const INK_HUE = 234

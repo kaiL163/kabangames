@@ -13,9 +13,9 @@
 .cn-votes{position:absolute;top:6px;right:6px;display:flex;gap:3px;flex-wrap:wrap;justify-content:flex-end;max-width:70%}
 .cn-votes i{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#191a24;color:#fff;font-style:normal;font-size:10px;font-weight:800;box-shadow:0 0 0 2px #fffdf4}
 .cn-votes i.mine{background:#d7fb52;color:#191a24}
-.cn-lock{position:absolute;left:8px;right:8px;bottom:6px;height:16px;border-radius:99px;background:#191a2433;overflow:hidden;font-size:9px;font-weight:800;line-height:16px;letter-spacing:.06em;color:#191a24;text-align:center}
-.cn-lock:before{content:'';position:absolute;inset:0;background:#d7fb52;transform-origin:left;animation:cn-lock var(--lock-ms,2000ms) linear forwards;z-index:-1}
-.cn-lock{isolation:isolate}
+.cn-lock{position:absolute;left:8px;right:8px;bottom:5px;height:17px;border-radius:99px;background:#191a24;color:#d7fb52;box-shadow:0 0 0 1px #d7fb52;overflow:hidden;isolation:isolate;font-size:9px;font-weight:800;line-height:17px;letter-spacing:.02em;text-align:center;white-space:nowrap;text-overflow:clip}
+.cn-lock:before{content:'';position:absolute;inset:0;z-index:-1;background:rgba(215,251,82,.32);transform-origin:left;animation:cn-lock 2000ms linear var(--lock-delay,0ms) forwards}
+@media(max-width:650px){.cn-lock{left:4px;right:4px;bottom:4px;height:14px;font-size:7px;line-height:14px;letter-spacing:0}}
 @keyframes cn-lock{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 .cn-clue-form:has(small){flex-wrap:wrap}
 .cn-clue-form small{flex-basis:100%;font-size:12px;color:#6f7168}
