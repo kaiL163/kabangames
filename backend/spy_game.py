@@ -4,7 +4,10 @@ import re
 import secrets
 import time
 
-LOCATIONS=['Больница','Космический корабль','Школа','Пляж','Ресторан','Самолёт']
+try:
+    from .spy_locations import LOCATIONS,HEADS
+except ImportError:
+    from spy_locations import LOCATIONS,HEADS
 QUESTIONS=['Здесь обычно тихо или шумно?','Что здесь можно увидеть?','В какой одежде сюда приходят?','Ты бы хотел здесь работать?']
 TALK=('ask','answer','discuss')  # phases where people talk and may call an early vote
 JUDGE_SECONDS=45
@@ -50,10 +53,10 @@ def distance(a,b):
 
 def matches(guess,location):
     """A written guess counts with small typos, without «ё», or by the key word («корабль»)."""
-    guess,place=normalize(guess),normalize(location)
+    guess,place,head=normalize(guess),normalize(location),normalize(HEADS.get(location,location))
     if not guess:return False
-    if guess==place or distance(guess,place)<=(1 if len(place)<=6 else 2):return True
-    words=[word for word in place.split() if len(word)>=5]
+    if any(guess==text or distance(guess,text)<=(1 if len(text)<=6 else 2) for text in (place,head)):return True
+    words=[word for word in head.split() if len(word)>=5]
     return any(word==part or len(part)>=5 and distance(word,part)<=1 for word in words for part in guess.split())
 
 def update(room):
