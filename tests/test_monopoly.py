@@ -81,11 +81,27 @@ class MonopolyRulesTests(unittest.TestCase):
         self.act(0, 'upgrade', tile='1')
         self.assertEqual(self.game['assets']['1']['level'], 1)
         self.game['players'][1]['cash'] = city.net_worth(self.game, 0)
-        self.game['turn'] = self.game['max_turns']
-        self.game['players'][0]['position'] = 17
-        with patch.object(city.random, 'randint', side_effect=[1, 2]):
-            self.act(0, 'roll')
+        city.finish(self.game)
         self.assertEqual(self.game['winners'], [0, 1])
+
+    def test_bots_trade_to_complete_a_group(self):
+        for player in self.game['players']:
+            player['bot'] = True
+        self.game['assets'] = {'1': {'owner': 0, 'level': 0}, '3': {'owner': 1, 'level': 0}}
+        self.game['players'][0]['cash'] = 16000  # equal holdings: the richer bot buys
+        city.phase(self.game, 'roll', 103)
+        self.game['active'] = 0
+        self.assertTrue(city.bot_step(self.game))
+        self.assertEqual(city.deals(self.game)[0]['take_tiles'], ['3'])
+        self.assertTrue(city.bot_step(self.game))
+        self.assertEqual(self.game['assets']['3']['owner'], 0)
+        self.assertEqual(self.game['players'][1]['cash'], 15000 + 1200)
+
+    def test_no_turn_limit_until_one_player_is_left(self):
+        self.game['turn'] = 5000
+        city.next_turn(self.game, 103)
+        self.assertNotEqual(self.game['phase'], 'finished')
+        self.assertNotIn('max_turns', city.view(self.room, 'guest'))
 
     def test_board_corners_and_property_exchange(self):
         self.assertEqual(len(city.BOARD), 40)

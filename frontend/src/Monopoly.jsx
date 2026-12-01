@@ -1,8 +1,8 @@
-import React, {useEffect, useLayoutEffect, useRef, useState} from 'react'
+import React, {useContext, useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {Link, useNavigate, useSearchParams} from 'react-router-dom'
 import {AccountLink, Avatar, useAccount} from './Account.jsx'
 import {CaseDialog} from './DetectiveUI.jsx'
-import CameraStrip, {CameraTile} from './CameraStrip.jsx'
+import CameraStrip, {CameraContext, CameraTile, MyCameraTile} from './CameraStrip.jsx'
 import './monopoly.css'
 import './colonist.css'
 
@@ -64,9 +64,9 @@ function rentFor(game, index) {
 }
 const rentText = value => typeof value === 'number' ? money(value) : `сумма кубиков ${value.slice(2)}`
 const MODES = {
-  classic: {label: 'Классика', note: '15,000k на старте и до 24 кругов. Спокойная партия с торговлей.',
+  classic: {label: 'Классика', note: '15,000k на старте. Играем, пока не останется один игрок.',
     icon: 'M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm1.5 4.5h.01m7 0h.01M12 12h.01m-3.5 3.5h.01m7 0h.01'},
-  fast: {label: 'Быстрая партия', note: '10,000k на старте и до 12 кругов. Меньше денег — смелее решения.',
+  fast: {label: 'Быстрая партия', note: '10,000k на старте и 7 ходов на выкуп залога. Меньше денег — быстрее банкротства.',
     icon: 'M13 3 5 13h6l-1 8 8-10h-6l1-8Z'},
 }
 const BOT_ICON = 'M9 4h6m-3 0v3M6 7h12a2 2 0 0 1 2 2v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V9a2 2 0 0 1 2-2Zm3 5h.01M15 12h.01M9.5 16h5'
@@ -943,17 +943,14 @@ function RuleCard({icon, title, children, wide = false}) {
 function RulesSheet({game}) {
   const fast = game.settings?.rules === 'fast'
   const cash = fast ? 10000 : 15000
-  const rounds = game.max_turns && game.players?.length ? Math.round(game.max_turns / game.players.length) : fast ? 12 : 24
   return <div className="mp-rules">
     <RuleCard icon="🏆" title="Цель" wide>
       <div className="mp-rule-goal">
         <div><b>{money(cash)}</b><small>на старте</small></div>
         <i aria-hidden="true">→</i>
         <div><b>Последний</b><small>в игре</small></div>
-        <span>или</span>
-        <div><b>Богаче всех</b><small>через {rounds} кругов</small></div>
       </div>
-      <p>Богатство = деньги + улицы + филиалы.</p>
+      <p>Ограничения по ходам нет: разоряй соперников, пока не останешься один.</p>
     </RuleCard>
 
     <RuleCard icon="🎲" title="Ход">
@@ -1059,6 +1056,7 @@ function useAttention(text) {
 }
 
 export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, busy, leave, error}) {
+  const cameraState = useContext(CameraContext)
   const [selected, setSelected] = useState(null)
   const [counterDeal, setCounterDeal] = useState(null)
   const [anchor, setAnchor] = useState(null)
@@ -1130,6 +1128,7 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
   const cameras = Object.fromEntries([[data.host_name, data.host_camera_on ? data.host_camera : null],
     ...(data.players || []).map(p => [p.name, p.camera_on && p.connected !== false ? p.camera_id : null])])
   const action = (name, fields) => onAction({action:name, match_id:game.id, rev:game.rev, ...fields})
+  const myCameraOn = Boolean(cameraState?.enabled && cameraState?.video)
   const playing = game.me !== null && !game.players?.[game.me]?.eliminated && game.phase !== 'finished'
   return <main className={`mp-app${game.phase !== 'lobby' ? ' mp-live theme-keep' : ''}`}>
     {game.phase === 'lobby' && <Nav room={room} city={game}/>}
@@ -1147,6 +1146,7 @@ export function MonopolyGame({room, data, onAction, toggleReady, managePlayer, b
             <h2>Игроки</h2><ul className="mp-players">
               {game.players.map((player, seat) => <li key={seat} style={{'--player':COLORS[seat]}} className={[shownActive === seat && 'is-active', showBonus && bonus.seat === seat && 'has-bonus'].filter(Boolean).join(' ') || undefined}>
                 {showBonus && bonus.seat === seat && <span className="mp-bonus-float" aria-hidden="true">+{money(bonus.amount)}</span>}
+                {seat === game.me && myCameraOn && !player.eliminated && <div className="mp-player-cam"><MyCameraTile/></div>}
                 {!player.bot && seat !== game.me && cameras[player.name] && !player.eliminated && <div className="mp-player-cam"><CameraTile stream={cameras[player.name]} name={player.name}/></div>}
                 <button className="mp-player-card" type="button" aria-expanded={playerMenu === seat}
                   disabled={player.eliminated || game.phase === 'finished' || game.me === null || game.players[game.me].eliminated}

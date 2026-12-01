@@ -254,7 +254,7 @@ def start(room, now):
     for player in players:
         player.update(cash=START_CASH['fast' if fast else 'classic'], position=0, detained=0, eliminated=False, resigned=False, away=False, misses=0)
     game.update(players=players, assets={}, active=0, turn=1, dice=None, auction=None,
-                debt=None, deals=[], winners=[], doubles=0, next_bot=now + .8, max_turns=(12 if fast else 24) * len(players))
+                debt=None, deals=[], winners=[], doubles=0, next_bot=now + .8)
     game.pop('deal', None)
     game['chance_deck'] = random.sample(list(CHANCE), len(CHANCE))
     phase(game, 'roll', now)
@@ -331,7 +331,7 @@ def finish(game):
 
 def next_turn(game, now, *, allow_repeat=False):
     seats = active_seats(game)
-    if len(seats) <= 1 or game['turn'] >= game['max_turns']:
+    if len(seats) <= 1:
         finish(game)
         return
     current = game['active']
@@ -727,7 +727,7 @@ def move(game, seat, body, now, *, auto=False):
         require(target is not None and 0 <= target < len(game['players']), 'Выбери игрока.')
         require(target != seat and not game['players'][target]['eliminated'], 'Выбери другого игрока.')
         deal = dict(id=secrets.token_hex(6), seller=seat, buyer=target, give_tiles=give_tiles, take_tiles=take_tiles,
-                    give_cash=give_cash, take_cash=take_cash)
+                    give_cash=give_cash, take_cash=take_cash, turn=game['turn'])
         require(valid_deal(game, deal), 'Проверь владельцев улиц и балансы участников.')
         # One open offer per pair: a new one replaces the previous proposal to the same player.
         game['deals'] = [item for item in deals(game) if not (item['seller'] == seat and item['buyer'] == target)]
@@ -788,6 +788,47 @@ def tick(game, now):
     return True
 
 
+def bot_offer(game, seat):
+    """A bot that misses one street of a colour group asks its owner to sell it, like players do at a real table."""
+    mine = [deal for deal in deals(game) if deal['seller'] == seat]
+    stale = next((deal for deal in mine if game['turn'] - deal.get('turn', game['turn']) >= len(game['players'])), None)
+    if stale:  # an unanswered offer is withdrawn after a full round
+        return dict(action='cancel', deal_id=stale['id'])
+    if mine or game.get('bot_offers', {}).get(str(seat)) == game['turn']:
+        return None
+    cash = game['players'][seat]['cash']
+    assets = game['assets']
+    for group in {spec['group'] for spec in PROPERTIES.values() if not spec.get('special')}:
+        tiles = group_tiles(group)
+        mine = [tile for tile in tiles if assets.get(tile, {}).get('owner') == seat]
+        if not mine or len(mine) == len(tiles):
+            continue
+        for tile in tiles:
+            owner = assets.get(tile, {}).get('owner')
+            if owner is None or owner == seat or assets[tile]['level'] or game['players'][owner]['eliminated']:
+                continue
+            # Buy from someone who holds fewer streets of this colour; a tie goes to the richer player.
+            theirs = sum(assets.get(t, {}).get('owner') == owner for t in tiles)
+            if theirs > len(mine) or theirs == len(mine) and game['players'][owner]['cash'] >= cash:
+                continue
+            price = PROPERTIES[tile]['price'] * 2
+            if cash - price >= 1500:
+                game.setdefault('bot_offers', {})[str(seat)] = game['turn']
+                return dict(action='offer', target=owner, give_tiles=[], take_tiles=[tile], give_cash=price, take_cash=0)
+    return None
+
+
+def completes_group(game, seat, tiles):
+    """Would these streets give the seat a whole colour group?"""
+    for tile in tiles:
+        group = PROPERTIES[tile]['group']
+        if PROPERTIES[tile].get('special'):
+            continue
+        if all(t in tiles or game['assets'].get(t, {}).get('owner') == seat for t in group_tiles(group)):
+            return True
+    return False
+
+
 def bot_step(game, seats=None, *, paced=False):
     now = time.time()
     if game['phase'] in ('lobby', 'finished') or paced and now < max(game['next_bot'], game.get('moving_until', 0)):
@@ -795,7 +836,9 @@ def bot_step(game, seats=None, *, paced=False):
     if seats is None:
         seats = {i for i, player in enumerate(game['players']) if player['bot'] or player.get('away') and not player['eliminated']}
     active = game['active']
-    for seat in sorted(seats, key=lambda seat: seat != active):
+    waiting = {deal['buyer'] for deal in deals(game) if game['players'][deal['buyer']]['bot']}
+    # Bots answer offers first, otherwise the active player always moves before they get a word in.
+    for seat in sorted(seats, key=lambda seat: (seat not in waiting, seat != active)):
         legal = allowed(game, seat)
         player = game['players'][seat]
         cash = player['cash']
@@ -811,8 +854,9 @@ def bot_step(game, seats=None, *, paced=False):
         elif legal.get('roll'):
             upgrade = next((tile for tile in legal['upgrade'] if cash - PROPERTIES[tile]['upgrade'] >= 2400), None)
             pledged = next((tile for tile in legal['redeem'] if cash - redeem_price(tile) >= 3000), None)
+            offer = None if pledged or upgrade or not player['bot'] else bot_offer(game, seat)
             body = (dict(action='redeem', tile=pledged) if pledged else dict(action='upgrade', tile=upgrade) if upgrade
-                    else dict(action='roll'))
+                    else offer or dict(action='roll'))
         elif legal.get('auction'):
             price = BOARD[player['position']]['price']
             body = dict(action='buy' if legal['buy'] and cash - price >= 900 else 'auction')
@@ -826,6 +870,9 @@ def bot_step(game, seats=None, *, paced=False):
             deal = next(item for item in deals(game) if item['id'] == legal['decline'][0])
             incoming = deal['give_cash'] + sum(PROPERTIES[tile]['price'] for tile in deal['give_tiles'])
             outgoing = deal['take_cash'] + sum(PROPERTIES[tile]['price'] for tile in deal['take_tiles'])
+            # Handing over the last street of a group costs double: the partner will build there.
+            if completes_group(game, deal['seller'], deal['take_tiles']):
+                outgoing *= 2
             good = outgoing <= incoming and cash + deal['give_cash'] - deal['take_cash'] >= 1300
             body = dict(action='accept' if deal['id'] in legal['accept'] and good else 'decline', deal_id=deal['id'])
         elif legal.get('end'):
@@ -855,7 +902,7 @@ def view(room, token):
     result['feed'] = game.get('feed', game['chat'])
     if game['phase'] == 'lobby':
         return copy.deepcopy(result)
-    result.update({key: game[key] for key in ('turn', 'max_turns', 'active', 'dice', 'auction', 'debt', 'winners', 'assets', 'deadline')})
+    result.update({key: game[key] for key in ('turn', 'active', 'dice', 'auction', 'debt', 'winners', 'assets', 'deadline')})
     result.update(board=BOARD, groups=GROUPS, me=seat_for(game, token))
     me = result['me']
     # A proposal is private to the two players who negotiate it.

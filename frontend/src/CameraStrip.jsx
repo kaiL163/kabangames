@@ -30,6 +30,23 @@ export function CameraTile({stream, name}) {
  function popout(){window.open(src,'_blank','popup=yes,width=960,height=600,resizable=yes,scrollbars=yes,noopener,noreferrer')}
  return <div className="player-camera"><iframe title={`Камера: ${name}`} src={src} allow="autoplay; fullscreen" referrerPolicy="no-referrer"/><div className="camera-tile-actions"><button type="button" onClick={()=>setZoom(true)} aria-label={`Увеличить камеру: ${name}`} title="Увеличить">⛶</button>{desktop&&<button type="button" onClick={popout} aria-label={`Камера ${name} в отдельном окне`} title="В отдельное окно">↗</button>}</div>{zoom&&<CameraZoom src={src} name={name} onClose={()=>setZoom(false)}/>}</div>
 }
+// My own picture straight from the webcam: no round trip through the video server, mirrored like a mirror.
+export function MyCameraTile() {
+ const ref=useRef(null)
+ const [failed,setFailed]=useState(false)
+ useEffect(()=>{
+  let stream=null,stopped=false
+  navigator.mediaDevices?.getUserMedia?.({video:true,audio:false}).then(media=>{
+   if(stopped){media.getTracks().forEach(track=>track.stop());return}
+   stream=media
+   if(ref.current)ref.current.srcObject=media
+  }).catch(()=>setFailed(true))
+  if(!navigator.mediaDevices?.getUserMedia)setFailed(true)
+  return()=>{stopped=true;stream?.getTracks().forEach(track=>track.stop())}
+ },[])
+ if(failed)return <div className="player-camera-placeholder">Ты</div>
+ return <div className="player-camera is-mine"><video ref={ref} autoPlay muted playsInline aria-label="Моя камера"/></div>
+}
 export function CameraPlayers() {
  const {hostCamera,hostName,players,video} = useContext(CameraContext)
  const [open,setOpen] = useState(()=>sessionStorage.getItem('kaban-cameras-open')==='true')

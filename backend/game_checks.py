@@ -27,7 +27,7 @@ def monopoly_check():
     game = room['monopoly']
     game['bots'] = 3
     monopoly.start(room, time.time())
-    for _ in range(1600):
+    for _ in range(6000):  # no turn limit: bots trade, build and play until one is left
         if game['phase'] == 'finished':
             check(bool(game['winners']), 'Победитель не определён.')
             return 'Четыре места · покупка, аукционы и итог партии'

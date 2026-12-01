@@ -613,3 +613,4 @@ body:has(.mp-live){overflow:hidden}
 .mp-players>li:has(.mp-player-cam) .mp-player-card{border-top-left-radius:0;border-top-right-radius:0}
 .mp-player-cam{flex:none;margin-bottom:0}
 .mp-bonus-toast{top:auto;bottom:52%}
+.player-camera.is-mine video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:block}
