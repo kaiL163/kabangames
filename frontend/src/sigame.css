@@ -171,3 +171,24 @@ body:has(.si) .reaction-dock,body:has(.si) .network-status.is-online{display:non
 @media(max-width:740px),(orientation:portrait){
   .si-hint{background:var(--ink) url(/images/si-professor.png) left bottom/auto 65% no-repeat;padding-left:min(16vw,60px);font-size:clamp(12px,3.55vw,16px)}
 }
+.si .si-boar{display:block;height:100%;aspect-ratio:1;max-width:100%;margin:auto;background:url(/images/si-portraits.png) no-repeat;background-size:300% 200%;border-radius:8px}
+.si .si-photo{container-type:size}
+.si-photo .si-boar{height:min(100cqh,100cqw)}
+.si .si-presets{gap:6px}
+.si .si-presets button{border:2px solid #536e60}
+.si .si-presets button[aria-pressed=true]{border-color:#97eb78;box-shadow:0 0 0 2px var(--ink)}
+.si .si-people{padding:.5em}
+.si-people h3{margin:.25em 0 .65em}
+.si-people section{border-top:1px solid #20483738}
+.si-people button.si-member{width:100%;border:0;background:transparent;color:var(--ink);text-align:left;font-weight:bold}
+.si-people .si-member small{display:block;color:#41644b;font-weight:500}
+.si-people .si-member[aria-expanded=true]{background:#e8dfc7}
+.si-people .si-member .si-photo{flex:0 0 2.4em;height:2.4em}
+.si-manage{display:grid;gap:6px;padding:.4em 0 .8em}
+.si .si-people .si-score-editor{margin:0;height:auto;display:grid;grid-template-columns:1fr 1.4fr 1fr;border:0;padding:0;gap:3px}
+.si .si-score-editor input{appearance:textfield;padding:4px;text-align:center;background:white;color:var(--ink)}
+.si .si-score-editor input::-webkit-inner-spin-button{appearance:none}
+.si .si-score-editor button{padding:7px 2px;border-radius:5px;font-size:.92em;color:var(--ink);background:#dcdcc7}
+.si .si-score-editor button[type=submit]{grid-column:1/-1;background:#356144;color:white}
+.si .si-manage button:disabled{opacity:.5}
+.si .si-people p button{display:block;margin:6px 0}

@@ -1,4 +1,4 @@
-"""Битва умов. The room host judges spoken answers and written final bets."""
+"""Битва умов. The designated presenter judges spoken answers and written final bets."""
 import math
 import random
 import secrets
@@ -77,10 +77,99 @@ def start(room, pack=None):
         pack = dict(name='Разминка', boards=[board], finals=[
             dict(topic=t, question=q, answer=a, media=[]) for t, q, a in FINALS])
     room['party'] = dict(id='sigame', instance=secrets.token_urlsafe(12), round=1,
-        phase='board', eligible=players, chooser=random.choice(list(players)),
+        phase='board', presenter=room['host'], presenter_name=room['host_name'],
+        media_owner=room['host'], eligible=players, chooser=random.choice(list(players)),
         scores={t: dict(name=name, score=0) for t, name in players.items()},
         pack=pack, board=0, used=[], finals=list(range(len(pack['finals']))),
         ending=False, bets={}, answers={}, verdicts={}, deadline=None)
+
+
+def ensure_roles(room):
+    # Rooms saved before independent presenters used the room owner for both roles.
+    g = room['party']
+    g.setdefault('presenter', room['host'])
+    g.setdefault('presenter_name', room['host_name'])
+    g.setdefault('media_owner', room['host'])
+
+
+def totals(g):
+    rows = dict(g['scores'])
+    if g.get('presenter_row'):
+        rows[g['presenter']] = g['presenter_row']
+    return rows
+
+
+def log(g, text):
+    g.setdefault('chat', []).append(dict(name='Игра', text=text, host=False))
+    g['chat'] = g['chat'][-30:]
+
+
+def change_presenter(g, target):
+    old = g['presenter']
+    seat = str(list(g['scores']).index(target))
+    previous = g.get('presenter_row') or dict(name=g['presenter_name'], score=0)
+    g['presenter_row'] = g['scores'][target]
+    g['presenter'] = target
+    g['presenter_name'] = g['presenter_row']['name']
+    # Preserve the physical order of the other seats, but keep scores with people.
+    g['scores'] = {old if t == target else t: previous if t == target else row
+                   for t, row in g['scores'].items()}
+    g['eligible'] = {t: row['name'] for t, row in g['scores'].items()}
+    if g['chooser'] == target:
+        g['chooser'] = old
+    if g['phase'] == 'remove':
+        g['order'] = [old if t == target else t for t in g['order']]
+    images = g.setdefault('portraits', {})
+    images['host'], images[seat] = (images.get(seat) or f'si-{(int(seat)+1)%6}',
+                                    images.get('host') or 'si-0')
+    g['portrait_version'] = g.get('portrait_version', 0) + 1
+    g['round'] += 1
+    log(g, 'Теперь ведёт ' + g['presenter_name'])
+
+
+def defer_change(g):
+    return g['phase'] not in ('board', 'remove') and (g['phase'] != 'result' or bool(g['verdicts']))
+
+
+def manage(room, token, kind, value):
+    g = room['party']
+    if token not in (room['host'], g['presenter']):
+        raise ValueError('Управлять игрой могут хост и ведущий')
+    if kind == 'presenter' and value == 'now' and token == room['host']:
+        target = g.get('pending_presenter')
+        if not target or (target != room['host'] and target not in room['players']):
+            raise ValueError('Выберите нового ведущего')
+        g.pop('pending_presenter')
+        if g['phase'] != 'result':
+            log(g, 'Хост завершил вопрос досрочно. Начисленные очки сохранены.')
+            advance(g, 'result')
+        change_presenter(g, target)
+        return
+    if kind == 'presenter' and value == 'cancel':
+        g.pop('pending_presenter', None)
+        return
+    index, _, raw = value.partition(':')
+    if index not in map(str, range(len(g['scores']))):
+        raise ValueError('Выберите игрока')
+    target = list(g['scores'])[int(index)]
+    if kind == 'score':
+        if not raw.removeprefix('-').isdecimal() or len(raw)>10 or abs(int(raw))>999999999:
+            raise ValueError('Укажите целое число от −999999999 до 999999999')
+        row = g['scores'][target]
+        log(g, f"{row['name']} · счёт изменён с {row['score']} на {int(raw)}")
+        row['score'] = int(raw)
+        g['round'] += 1
+        return
+    if target != room['host'] and target not in room['players']:
+        raise ValueError('Игрок вышел из комнаты')
+    if g['phase'] == 'finished' or (g['ending'] and g['phase'] != 'remove'):
+        raise ValueError('Финальный вопрос уже открыт')
+    if not defer_change(g):
+        g.pop('pending_presenter', None)
+        change_presenter(g, target)
+    else:
+        g['pending_presenter'] = target
+        log(g, 'После вопроса ведёт ' + g['eligible'][target])
 
 
 def advance(g, phase, seconds=None):
@@ -92,6 +181,7 @@ def advance(g, phase, seconds=None):
 
 def update(room):
     g = room['party']
+    ensure_roles(room)
     if not g.get('paused') and g['deadline'] and time.time() >= g['deadline']:
         advance(g, 'result' if g['phase'] == 'buzz' else 'review')
 
@@ -101,6 +191,9 @@ def next_round(room):
     if g.get('paused') or g['phase'] != 'result':
         raise ValueError('Вопрос ещё не завершён')
     g.update(bets={}, answers={}, verdicts={})
+    target = g.pop('pending_presenter', None)
+    if target and (target == room['host'] or target in room['players']):
+        change_presenter(g, target)
     if len(g['used']) == len(g['pack']['boards'][g['board']]):
         next_board(g)
     else:
@@ -195,12 +288,14 @@ def auction(g, kind, value):
 def action(room, token, kind, value):
     g = room['party']
     update(room)
-    host = token == room['host']
+    host = token == g['presenter']
+    if kind in ('score','presenter'):
+        return manage(room, token, kind, value)
     phase = g['phase']
     scores = g['scores']
     player = token in scores and not host
     if kind == 'chat' and (player or host) and value.strip():
-        author = room['host_name'] if host else scores[token]['name']
+        author = g['presenter_name'] if host else scores[token]['name']
         g.setdefault('chat', []).append(dict(name=author, text=value.strip()[:240], host=host))
         g['chat'] = g['chat'][-30:]
         return
@@ -235,7 +330,7 @@ def action(room, token, kind, value):
         advance(g, 'bet' if len(g['finals']) == 1 else 'remove')
     elif phase == 'buzz' and player and kind == 'pass' and token not in g['tried']:
         g['tried'].append(token)
-        if not set(room['players']).intersection(scores).difference(g['tried']):
+        if not (set(room['players']) | {room['host']}).intersection(scores).difference(g['tried']):
             advance(g, 'result')
     elif phase == 'buzz' and player and kind == 'buzz' and token not in g['tried']:
         g['actor'] = token
@@ -247,7 +342,7 @@ def action(room, token, kind, value):
             scores[actor]['score'] += g['price'] if kind == 'yes' else -g['price']
         if kind == 'yes' or g['kind'] != 'simple':
             g['chooser'] = actor
-        if kind == 'no' and g['kind']=='simple' and set(room['players']).intersection(scores).difference(g['tried']):
+        if kind == 'no' and g['kind']=='simple' and (set(room['players']) | {room['host']}).intersection(scores).difference(g['tried']):
             g['actor'] = None
             advance(g, 'buzz', 10)
         else:
@@ -283,11 +378,13 @@ def view(room, token):
     update(room)
     g = room['party']
     phase = g['phase']
-    host = room['host'] == token
+    host = g['presenter'] == token
     reveal = phase == 'review' or (phase in ('finished','result') and bool(g['verdicts']))
     rows = []
     for i, (t, score) in enumerate(g['scores'].items()):
         row = dict(score, index=i, me=t == token, chooser=t==g['chooser'],
+                   owner=t==room['host'], publicId=room['players'].get(t, {}).get('public_id'),
+                   pending=t==g.get('pending_presenter'),
                    betPlaced=t in g['bets'], sent=t in g['answers'])
         if reveal:
             row.update(bet=g['bets'].get(t, 0), answer=g['answers'].get(t), verdict=g['verdicts'].get(t))
@@ -295,7 +392,13 @@ def view(room, token):
     data = {k: g[k] for k in ('instance','round','phase','used','board','ending')}
     pack = g['pack']
     data.update(pack=pack['name'], boards=len(pack['boards']), hasFinal=bool(pack['finals']))
-    data.update(hostName=room['host_name'], portraitVersion=g.get('portrait_version', 0),
+    data.update(hostName=g['presenter_name'], isPresenter=host, isOwner=token==room['host'],
+                ownerName=room['host_name'], mediaOwner=token==g['media_owner'],
+                presenterId=room['players'].get(g['presenter'], {}).get('public_id'),
+                presenterOwner=g['presenter']==room['host'],
+                pendingName=g['eligible'].get(g.get('pending_presenter')),
+                deferred=defer_change(g),
+                portraitVersion=g.get('portrait_version', 0),
                 paused=bool(g.get('paused')), chat=g.get('chat', []), actorIndex=next(
                     (i for i,t in enumerate(g['scores']) if t==g.get('actor')), None))
     data.update(game_id='sigame', title='Битва умов', scores=sorted(rows, key=lambda r: -r['score']),

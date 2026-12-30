@@ -259,10 +259,16 @@ def require_ready(room):
     if connected and any(not room['ready'].get(token, False) for token in connected):
         raise HTTPException(409, 'Подождите, пока все игроки отметятся готовыми')
 
+def game_totals(game):
+    if game.get('id') == 'sigame':
+        return party.sigame.totals(game)
+    return game.get('scores', {})
+
+
 def merged_scores(room):
     merged = {token: dict(row) for token, row in room.get('scores', {}).items()}
     for key in ('quiz', 'party', 'writing'):
-        for token, row in (room.get(key) or {}).get('scores', {}).items():
+        for token, row in game_totals(room.get(key) or {}).items():
             total = merged.setdefault(token, {'name': row['name'], 'score': 0})
             total['score'] += row['score']
             total['name'] = row['name']
@@ -272,7 +278,7 @@ def archive_scores(room):
     for key in ('quiz', 'party', 'writing'):
         game = room.get(key)
         if not game: continue
-        for token, row in game.get('scores', {}).items():
+        for token, row in game_totals(game).items():
             total = room['scores'].setdefault(token, {'name': row['name'], 'score': 0})
             total['name'] = row['name']
             total['score'] += row['score']
@@ -661,6 +667,8 @@ async def manage_player(body: ManagePlayer):
         if not target:
             raise HTTPException(404, 'Игрок уже вышел из комнаты')
         if body.action == 'transfer':
+            if (room.get('party') or {}).get('id') == 'sigame':
+                party.sigame.ensure_roles(room)
             try: tabletop.transfer_host(room, target)
             except ValueError as error: raise HTTPException(409, str(error))
         player = room['players'].pop(target)
@@ -879,19 +887,19 @@ async def writing_next(body: Credentials):
 class SIPortraits(Credentials):
     instance: str = Field(max_length=40)
     mode: Literal['read', 'join', 'save'] = 'read'
-    avatar: str = Field(default='', max_length=32768, pattern=r'^(|brand|detective|domination|hat|bunker|monopoly|boss|codenames|data:image/jpeg;base64,/9j/[A-Za-z0-9+/]+={0,2})$')
+    avatar: str = Field(default='', max_length=32768, pattern=r'^(|si-[0-5]|brand|detective|domination|hat|bunker|monopoly|boss|codenames|data:image/jpeg;base64,/9j/[A-Za-z0-9+/]+={0,2})$')
 
 
 @app.post('/api/party/portraits')
 async def si_portraits(body: SIPortraits, request: Request):
     accounts.require_same_origin(request)
     room = get_room(body.code)
-    host = authenticate(room, body.token)
+    authenticate(room, body.token)
     g = room.get('party')
     if not g or g['id'] != 'sigame' or body.instance != g['instance']:
         raise HTTPException(409, 'Партия сменилась')
-    if body.mode != 'read' and (host or body.token in g['scores']):
-        seat = 'host' if host else str(list(g['scores']).index(body.token))
+    party.sigame.ensure_roles(room)
+    if body.mode != 'read' and (body.token == g['presenter'] or body.token in g['scores']):
         avatar = body.avatar
         if sandbox.active_room.get() is None and await accounts.current_profile(request):
             db = accounts.database(request)
@@ -901,6 +909,7 @@ async def si_portraits(body: SIPortraits, request: Request):
             else:
                 avatar = await db.fetchval('SELECT sigame_avatar FROM accounts WHERE id = $1',
                                            request.state.account_id) or ''
+        seat = 'host' if body.token == g['presenter'] else str(list(g['scores']).index(body.token))
         portraits = g.setdefault('portraits', {})
         if portraits.get(seat, '') != avatar:
             portraits[seat] = avatar
@@ -927,7 +936,7 @@ class SIChunk(Credentials):
 @app.post('/api/party/media')
 async def si_chunk(body: SIChunk):
     room = get_room(body.code)
-    host = authenticate(room, body.token)
+    authenticate(room, body.token)
     g = room.get('party')
     if not g or g['id'] != 'sigame' or body.instance != g['instance']:
         raise HTTPException(409, 'Партия сменилась')
@@ -939,8 +948,8 @@ async def si_chunk(body: SIChunk):
         raise HTTPException(409, 'Вопрос сменился')
     key = (body.instance, body.board, cell, body.item, body.part)
     if body.data is not None:
-        if not host:
-            raise HTTPException(403, 'Только ведущий передаёт файлы')
+        if body.token != g.get('media_owner',room['host']):
+            raise HTTPException(403, 'Файлы передаёт загрузивший пак')
         if key not in si_media:
             if len(si_media) >= 256:
                 raise HTTPException(429, 'Слишком много медиа, попробуйте позже')
@@ -978,7 +987,10 @@ async def party_action(body: PartyAction):
 async def party_next(body: Credentials):
     async with lock:
         prune(); room = get_room(body.code)
-        if not authenticate(room, body.token): raise HTTPException(403, 'Только ведущий начинает раунд')
+        owner = authenticate(room, body.token)
+        g = room.get('party') or {}
+        allowed = body.token == g.get('presenter', room['host']) if g.get('id') == 'sigame' else owner
+        if not allowed: raise HTTPException(403, 'Только ведущий начинает раунд')
         if not room.get('party'): raise HTTPException(400, 'Игра не запущена')
         party.update(room)
         try: party.next_round(room)

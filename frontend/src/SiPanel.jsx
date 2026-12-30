@@ -1,15 +1,20 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {ChatBubbleOvalLeftIcon,UserGroupIcon,InformationCircleIcon,Cog6ToothIcon,PaperAirplaneIcon,PauseIcon,PlayIcon,CameraIcon,XMarkIcon} from '@heroicons/react/24/solid'
 import CameraStrip from './CameraStrip.jsx'
-import {avatars,useAccount} from './Account.jsx'
+import {useAccount} from './Account.jsx'
 
 const guestKey='kaban-sigame-avatar'
-const defaults=Object.keys(avatars)
+const presets=['Профессор','Философ','Сыщик','Дипломат','Космонавт','Лётчик']
+
+function Boar({id}){
+  return <span className="si-boar" role="img" aria-label={presets[id]}
+    style={{backgroundPosition:(id%3)*50+'% '+Math.floor(id/3)*100+'%'}}/>
+}
 
 export function Portrait({images,seat,edit}){
-  const value=images[seat] || (seat==='host'?'detective':defaults[(Number(seat)+2)%defaults.length])
-  const src=value.startsWith('data:image/jpeg;base64,')?value:'/images/'+avatars[value][1]
-  const picture=<img src={src} alt=""/>
+  const value=images[seat]||''
+  const id=/^si-[0-5]$/.test(value)?Number(value[3]):seat==='host'?0:(Number(seat)+1)%presets.length
+  const picture=value.startsWith('data:image/jpeg;base64,')?<img src={value} alt=""/>:<Boar id={id}/>
   return edit?<button className="si-photo" onClick={edit} title="Сменить аватарку SiGame" aria-label="Сменить аватарку SiGame">{picture}<CameraIcon/></button>:<div className="si-photo">{picture}</div>
 }
 
@@ -59,11 +64,61 @@ export function usePortraits(g,room,api){
   return {images:pictures.images,save,saving,error,profile}
 }
 
-export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next}){
+function ScoreEditor({player,send,busy}){
+  const [amount,setAmount]=useState(String(player.score))
+  const value=Number(amount)
+  return <form className="si-score-editor" onSubmit={e=>{e.preventDefault();send('score',player.index+':'+value)}}>
+    <button type="button" aria-label="Вычесть 100" onClick={()=>setAmount(String(value-100))}>−100</button>
+    <input required type="number" step="1" min="-999999999" max="999999999" aria-label={'Баллы · '+player.name}
+      value={amount} onChange={e=>setAmount(e.target.value)}/>
+    <button type="button" aria-label="Добавить 100" onClick={()=>setAmount(String(value+100))}>+100</button>
+    <button type="submit" disabled={busy||!amount||value===player.score}>Сохранить счёт</button>
+  </form>
+}
+
+function People({g,images,busy,send,managePlayer}){
+  const [selected,select]=useState(null)
+  const canEdit=g.isOwner||g.isPresenter
+  const presenter={name:g.hostName,index:'host',owner:g.presenterOwner,publicId:g.presenterId}
+  const people=[presenter,...[...g.scores].sort((a,b)=>a.index-b.index)]
+  const canChange=g.phase!=='finished'&&(!g.ending||g.phase==='remove')
+  return <div className="si-log si-people">
+    <h3>Участники</h3>
+    {g.pendingName&&<p>После вопроса ведёт {g.pendingName}
+      {g.isOwner&&<button disabled={busy} onClick={()=>{
+        if(g.phase==='result'||confirm('Завершить текущий вопрос и сменить ведущего? Уже начисленные очки сохранятся.'))send('presenter','now')
+      }}>Сменить сейчас</button>}
+      {canEdit&&<button disabled={busy} onClick={()=>send('presenter','cancel')}>Отменить смену</button>}</p>}
+    {people.map(p=>{
+      const active=selected===p.index
+      const judge=p.index==='host'
+      const roles=[p.owner&&'Хост',judge&&'Ведущий',p.me&&'Ты'].filter(Boolean).join(' · ')
+      const transfer=g.isOwner&&!p.owner&&p.publicId
+      const enabled=transfer||(!judge&&canEdit)
+      return <section key={p.index}>
+        <button className="si-member" disabled={!enabled} aria-expanded={active} onClick={()=>select(active?null:p.index)}>
+          <Portrait images={images} seat={p.index}/><span>{p.name}<small>{roles}</small></span>
+          {!judge&&<b>{p.score}</b>}{enabled&&<span>{active?'−':'+'}</span>}
+        </button>
+        {enabled&&active&&<div className="si-manage">
+          {!judge&&canEdit&&<ScoreEditor key={p.name+':'+p.score} player={p} send={send} busy={busy}/>}
+          {!judge&&canChange&&!p.pending&&<button disabled={busy} onClick={async()=>{
+            if(confirm('Назначить ведущим '+p.name+(g.deferred?' после текущего вопроса?':'?')+' Прежний ведущий станет игроком.')){
+              if(await send('presenter',p.index))select(null)
+            }
+          }}>{g.deferred?'Ведущий со следующего вопроса':'Назначить ведущим'}</button>}
+          {transfer&&<button disabled={busy} onClick={()=>managePlayer({id:p.publicId,name:p.name},'transfer')}>Передать хоста</button>}
+        </div>}
+      </section>
+    })}
+  </div>
+}
+
+export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,managePlayer}){
   const {profile,images,save,saving,error}=portraits
   const list=useRef(null)
   const [draft,setDraft]=useState('')
-  const host=room.host
+  const host=g.isPresenter
   const last=g.chat?.at(-1)
   useEffect(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight},[tab,g.chat?.length,last?.text,last?.name])
   const nav=[['chat','Чат',ChatBubbleOvalLeftIcon],['players','Игроки',UserGroupIcon],['help','Правила',InformationCircleIcon],['settings','Аватарка и настройки',Cog6ToothIcon]]
@@ -82,7 +137,7 @@ export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next}){
         <button aria-label="Отправить" disabled={busy||!draft.trim()}><PaperAirplaneIcon/></button>
       </form>}
     </>}
-    {tab==='players'&&<div className="si-log"><h3>Игроки</h3>{g.scores.map(p=><div className="si-member" key={p.index}><Portrait images={images} seat={p.index}/><span>{p.name}</span><b>{p.score}</b></div>)}</div>}
+    {tab==='players'&&<People {...{g,images,busy,send,managePlayer}}/>}
     <div className="si-log si-settings" hidden={tab!=='settings'}>
       <CameraStrip/>
       {mine!=null&&<>
@@ -90,7 +145,8 @@ export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next}){
         <Portrait images={images} seat={mine}/>
         <p>{room.seat?'Тестовая комната':profile?'Для всех партий SiGame в аккаунте '+profile.username:'Для всех партий SiGame в этом браузере'}</p>
         <label className="si-upload">{saving?'Сохранение…':'Загрузить фото'}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={saving} onChange={e=>{const file=e.target.files[0];if(file)save(file);e.target.value=''}}/></label>
-        <div className="si-presets">{defaults.map(id=><button key={id} disabled={saving} title={avatars[id][0]} aria-label={avatars[id][0]} onClick={()=>save(id)}><img alt="" src={'/images/'+avatars[id][1]}/></button>)}</div>
+        <div className="si-presets">{presets.map((name,i)=><button key={name} disabled={saving} title={name} aria-label={name}
+          aria-pressed={images[mine]==='si-'+i} onClick={()=>save('si-'+i)}><Boar id={i}/></button>)}</div>
         <button disabled={saving} onClick={()=>save('')}>Сбросить</button>
         {error&&<p role="alert">{error}</p>}
       </>}

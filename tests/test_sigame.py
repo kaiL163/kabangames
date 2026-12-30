@@ -100,6 +100,41 @@ class SiGameTests(unittest.TestCase):
         self.assertEqual(self.g['phase'],'result')
 
 
+    def test_change_presenter_during_question_preserves_scores_and_portraits(self):
+        self.begin()
+        self.g['portraits']={'host':'si-0','0':'si-4'}
+        self.do('host','score','0:850')
+        self.do('host','presenter','0')
+        self.assertNotIn('answer',party.view(self.room,'a'))
+        self.assertEqual(party.view(self.room,'b')['pendingName'],'Анна')
+        self.do('host','skip')
+        party.next_round(self.room)
+        self.assertEqual(self.g['presenter'],'a')
+        self.assertEqual(self.g['portraits']['host'],'si-4')
+        self.assertEqual(self.g['scores']['host']['score'],0)
+        self.assertTrue(party.view(self.room,'host')['isOwner'])
+        self.assertFalse(party.view(self.room,'host')['isPresenter'])
+        self.do('a','score','0:-250')
+        self.do('a','presenter','0')
+        self.assertEqual(self.g['scores']['a']['score'],850)
+        self.assertEqual(self.g['presenter_row']['score'],-250)
+        self.assertEqual(self.g['portraits']['host'],'si-0')
+
+    def test_only_authorized_people_manage(self):
+        self.begin()
+        for kind,value in [('presenter','0'),('score','1:1000'),('presenter','now')]:
+            with self.assertRaises(ValueError):
+                self.do('a',kind,value)
+        self.do('host','presenter','1')
+        self.do('host','presenter','now')
+        self.assertEqual(self.g['phase'],'result')
+        self.assertEqual(self.g['presenter'],'b')
+        self.do('b','score','0:-100')
+        self.assertEqual(self.g['scores']['a']['score'],-100)
+        with self.assertRaises(ValueError):
+            self.do('b','score','0:NaN')
+
+
 class PortraitTests(unittest.IsolatedAsyncioTestCase):
     async def test_account_portrait_survives_new_room_without_changing_site_avatar(self):
         from unittest.mock import AsyncMock, patch

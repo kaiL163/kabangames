@@ -43,11 +43,11 @@ function Media({game,room,item,type,api}){
   useEffect(()=>{
     let active=true,src
     const params={code:room.code,token:room.token,instance:game.instance,board:game.board,cell:game.cell,item}
-    loadMedia(params,room.host,body=>api('party/media',{...params,...body}),()=>active)
+    loadMedia(params,game.mediaOwner,body=>api('party/media',{...params,...body}),()=>active)
       .then(blob=>{if(active){src=URL.createObjectURL(blob);setUrl(src)}})
       .catch(e=>{if(active)setError(e.message)})
     return ()=>{active=false;if(src) URL.revokeObjectURL(src)}
-  },[game.instance,game.board,game.cell,item,room.host,room.token])
+  },[game.instance,game.board,game.cell,item,game.mediaOwner,room.token])
   if(!url||error)return <p>{error||'Загружаем медиа…'}</p>
   const props={src:url,onError:()=>setError('Браузер не смог открыть файл')}
   return type==='image'?<img {...props} alt="Иллюстрация к вопросу"/>:type==='audio'?<audio {...props} controls/>:<video {...props} controls playsInline/>
@@ -59,7 +59,7 @@ export default function SiGame(props){
   return <Table {...props}/>
 }
 
-function Table({game:g,room,act,back,rules,busy,error,api}){
+function Table({game:g,room,act,back,rules,busy,error,api,managePlayer}){
   const camera=React.useContext(CameraContext)
   const [tab,open]=useState('')
   const [full,setFull]=useState(false)
@@ -70,7 +70,7 @@ function Table({game:g,room,act,back,rules,busy,error,api}){
     document.addEventListener('fullscreenchange',update)
     return ()=>document.removeEventListener('fullscreenchange',update)
   },[])
-  const {phase,scores}=g, host=room.host, me=scores.find(p=>p.me)
+  const {phase,scores}=g, host=g.isPresenter, me=scores.find(p=>p.me)
   const send=(action,value='')=>act('action',{action,value:String(value),round:g.round,instance:g.instance})
   const next=g.board+1<g.boards?'Следующий раунд':g.hasFinal?'К финалу':'Завершить игру'
   const groups=new Map()
@@ -99,7 +99,7 @@ function Table({game:g,room,act,back,rules,busy,error,api}){
     <button className="hit" disabled={busy||!g.canBuzz} onClick={()=>send('buzz')}>Ответить</button>
   </>):phase==='judge'&&host?verdict():phase==='result'&&host?<button disabled={busy} onClick={()=>act('next',{})}>Дальше</button>:
     ['board','result','judge'].includes(phase)&&me?complaints:null
-  const exit=()=>{if(!host||phase==='finished'||confirm('Остановить игру для всех?'))back()}
+  const exit=()=>{if(!g.isOwner||phase==='finished'||confirm('Остановить игру для всех?'))back()}
   return <main className="si">
     <aside className="si-left">
       <nav>
@@ -164,6 +164,6 @@ function Table({game:g,room,act,back,rules,busy,error,api}){
       </div>}
       <strong title={p.name}>{p.name}</strong><b>{p.score}</b>
     </article>)}</section>
-    <Sidebar {...{g,room,portraits,me,send,busy,rules,tab,open,next}}/>
+    <Sidebar {...{g,room,portraits,me,send,busy,rules,tab,open,next,managePlayer}}/>
   </main>
 }
