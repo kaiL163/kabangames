@@ -261,6 +261,15 @@ def simulate(mode, detective_check):
         return writing_check()
     if mode in quiz.BANK or mode == 'carquiz':
         return quiz_check(mode)
+    if mode == 'sigame':
+        room = test_room(3)
+        party.start(room, mode)
+        party.action(room, 'host', 'pick', '0')
+        check('answer' not in party.view(room, 'bot1'), 'Виден ответ ведущего')
+        party.action(room, 'bot1', 'buzz')
+        party.action(room, 'host', 'yes')
+        check(room['party']['scores']['bot1']['score'] == 100, 'Ошибка счёта')
+        return 'Выбор темы, кнопка и начисление очков'
     if mode == 'bunker':
         return bunker_check()
     if mode in party.TITLES or mode in ('spy', 'reaction'):

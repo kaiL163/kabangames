@@ -3,9 +3,9 @@ import random
 import secrets
 import time
 try:
-    from . import spy_game, reaction, bunker_game
+    from . import spy_game, reaction, bunker_game, sigame
 except ImportError:
-    import spy_game, reaction, bunker_game
+    import spy_game, reaction, bunker_game, sigame
 
 WORDS=['Космонавт','Зубная щётка','Пингвин','Самолёт','Пицца','Детектив','Будильник','Мороженое','Рыбалка','Балерина','Пылесос','Дракон','Фотограф','Караоке','Осьминог','Черепаха','Парашют']
 TRUTHS=['Какой у тебя самый странный талант?','Какой момент из детства ты вспоминаешь чаще всего?','Какую песню ты знаешь наизусть, но редко признаёшься?','Что ты давно хочешь попробовать?','Какая твоя самая смешная привычка?','Куда бы ты отправился прямо сейчас?','Что тебя всегда смешит?']
@@ -29,9 +29,10 @@ FACTS_SECONDS=300
 FACTS_VOTE_SECONDS=60
 
 def people(room): return {room['host']:room['host_name'],**{k:p['name'] for k,p in room['players'].items()}}
-def start(room,mode,rounds=10):
+def start(room,mode,rounds=10,pack=None):
     if mode=='spy':return spy_game.start(room,rounds)
     if mode=='bunker':return bunker_game.start(room)
+    if mode=='sigame':return sigame.start(room,pack)
     if mode=='reaction':return reaction.start(room,rounds)
     if mode not in TITLES: raise ValueError('Игра не найдена')
     minimum=3 if mode in ('twotruths','who') else 2
@@ -57,6 +58,7 @@ def next_round(room):
     g=room['party']; mode=g['id']
     if mode=='spy':return spy_game.next_round(room)
     if mode=='bunker':return bunker_game.next_from_host(room)
+    if mode=='sigame':return sigame.next_round(room)
     if mode=='reaction':return reaction.next_round(room)
     if g['phase']!='result': raise ValueError('Дождитесь окончания раунда')
     if mode=='twotruths':
@@ -99,6 +101,7 @@ def update(room):
     if not g:return
     if g['id']=='spy':return spy_game.update(room)
     if g['id']=='bunker':return bunker_game.update(room)
+    if g['id']=='sigame':return sigame.update(room)
     if g['id']=='reaction':return reaction.update(room)
     if g['phase']=='guess' and time.time()>=g['deadline']:g['phase']='result'
     if g['phase']=='write' and g['id']=='screenwriter' and (time.time()>=g['deadline'] or set(g['eligible'])<=set(g['answers'])):
@@ -117,6 +120,7 @@ def update(room):
 def action(room,token,kind,value='',facts=None,lie=None):
     if room['party']['id']=='spy':return spy_game.action(room,token,kind,value)
     if room['party']['id']=='bunker':return bunker_game.action(room,token,kind,value)
+    if room['party']['id']=='sigame':return sigame.action(room,token,kind,value)
     if room['party']['id']=='reaction':return reaction.action(room,token,kind,value)
     update(room);g=room['party'];mode=g['id'];phase=g['phase']
     if token not in g['eligible']: raise ValueError('Вы присоединитесь со следующего раунда')
@@ -160,6 +164,7 @@ def view(room,token):
     if not g:return None
     if g['id']=='spy':return spy_game.view(room,token)
     if g['id']=='bunker':return bunker_game.view(room,token)
+    if g['id']=='sigame':return sigame.view(room,token)
     if g['id']=='reaction':return reaction.view(room,token)
     update(room);mode=g['id'];phase=g['phase'];actor=g['actor']
     result={'game_id':mode,'title':g['title'],'instance':g['instance'],'round':g['round'],'total':g['total_rounds'],'phase':phase,'actor':g['eligible'].get(actor),'is_actor':actor==token,'eligible':token in g['eligible'],'remaining':max(0,int(g['deadline']-time.time()+.999)) if g['deadline'] else None,'scores':sorted(g['scores'].values(),key=lambda p:-p['score']),'voted':token in g['votes'],'votes_count':len(g['votes']),'players_count':len(g['eligible']),'story':g['story']}

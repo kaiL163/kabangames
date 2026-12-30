@@ -1,0 +1,33 @@
+.si{width:min(1080px,94%);margin:24px auto 160px;overflow-wrap:anywhere;--night:#161933;--snow:#fff;--gold:#ffdf80;--purple:#5344cd}
+.si nav,.si-line,.si-actions,.si form{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.si nav strong{margin-right:auto;font-size:clamp(16px,3vw,26px);letter-spacing:-.04em}
+.si nav span{opacity:.55}
+.si button,.si-picker button{border:0;border-radius:12px;padding:12px 17px;font-weight:750;background:var(--lime);color:var(--night);transition:transform .15s}
+.si nav button,.si-picker button{background:var(--line);color:var(--ink)}
+.si button:enabled:hover{transform:translateY(-2px);filter:brightness(1.09)}
+.si-stage{margin:18px 0;padding:clamp(13px,3vw,36px);border-radius:26px;background:radial-gradient(ellipse at top,#393489,transparent 85%),var(--night);color:var(--snow)}
+.si-line{justify-content:space-between;font-size:15px}
+.si-line b,.si-question>strong{color:var(--gold);text-transform:uppercase;letter-spacing:.08em}
+.si h2{color:inherit;font:800 clamp(24px,3vw,42px)/1.15 'Golos Text',sans-serif;letter-spacing:-.03em;text-transform:none;margin:24px 0;white-space:pre-line}
+.si-grid{overflow:auto;margin:20px 0}
+.si-row{display:flex;align-items:stretch;gap:6px;margin-bottom:6px}
+.si-row strong{display:flex;align-items:center;width:22%;flex-shrink:0;padding:8px}
+.si-row button{flex:1 0 64px;background:var(--purple);color:var(--gold);box-shadow:inset 0 2px #ffffff30,inset 0 -4px #0002;font-size:clamp(18px,2.4vw,32px);padding:18px 4px}
+.si-row button:disabled{cursor:default}
+.si-row button:enabled:hover{background:var(--lime);color:var(--night)}
+.si-question{padding:42px 0;text-align:center;min-height:320px}
+.si-question p,.si-question h3,.si-stage [role=alert]{color:inherit;font-size:20px}
+.si-question img,.si-question video,.si-question audio{display:block;max-width:100%;max-height:42vh;margin:16px auto;border-radius:14px}
+.si-actions,.si form{justify-content:center}
+.si .miss{background:#ff969e}
+.si .hit{font-size:24px;min-width:55%;padding:20px}
+.si .hit:disabled{opacity:.6}
+.si input{padding:14px;border:0;border-radius:12px;font:inherit;max-width:100%}
+.si-scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px}
+.si article{background:var(--night);color:var(--snow);padding:18px;border-radius:18px}
+.si article b{float:right;color:var(--gold);font-size:22px}
+.si article p{color:inherit}
+.si-picker{display:grid;gap:10px;padding:16px;border:1px solid var(--line);border-radius:16px;margin:12px 0}
+.si-picker input{display:block;width:100%;margin-top:8px}
+.si-picker small{line-height:1.45}
+@media(max-width:650px){.si-row{flex-wrap:wrap;gap:4px}.si-row strong{width:100%;padding:4px}.si-row button{flex-basis:46px;font-size:16px;padding:12px 2px}.si nav button{padding:8px}.si nav strong{width:100%}.si h2{margin:14px 0}.si-question{padding:22px 0}}

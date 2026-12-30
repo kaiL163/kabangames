@@ -150,6 +150,35 @@ def step_party(room, bots):
         return step_spy(room, game, bots)
     if mode == 'bunker':
         return step_bunker(room, game, bots)
+    if mode == 'sigame':
+        for token in bots:
+            if phase == 'board' and token == game['chooser']:
+                party.action(room, token, 'pick', str(next(i for i in range(len(game['pack']['boards'][game['board']])) if i not in game['used'])))
+                return 1
+            if phase == 'buzz' and token not in game['tried']:
+                party.action(room, token, 'buzz')
+                return 1
+            if phase in ('give','auction','remove','cost'):
+                view = party.view(room, token)
+                if phase=='give' and view['canPick']:
+                    party.action(room, token, 'give', str(next(p['index'] for p in view['scores'] if not p['me'] or not view['exclude'])))
+                    return 1
+                if phase=='cost' and view['canCost']:
+                    party.action(room, token, 'cost', str(view['prices'][0]))
+                    return 1
+                if phase=='remove' and view['canMove']:
+                    party.action(room, token, 'remove', str(view['themes'][0]['index']))
+                    return 1
+                if phase=='auction' and view['canMove']:
+                    party.action(room, token, 'pass' if view['leader'] else 'bid', str(view['price']))
+                    return 1
+            if phase == 'bet' and token not in game['bets']:
+                party.action(room, token, 'bet', str(max(0, game['scores'][token]['score'] // 2)))
+                return 1
+            if phase == 'write' and token not in game['answers']:
+                party.action(room, token, 'write', party.sigame.current(game)['answer'])
+                return 1
+        return 0
     if mode == 'reaction':
         if phase != 'signal' or game['trap']:
             return 0

@@ -140,7 +140,7 @@ async def persist_rooms(request: Request, call_next):
     if request.url.path.startswith(('/api/account/', '/api/admin/')):
         response.headers['Cache-Control'] = 'private, no-store'
         return response
-    should_save = request.url.path != '/api/state' or getattr(request.state, 'colonist_moved', False) or getattr(request.state, 'monopoly_moved', False)
+    should_save = request.url.path not in ('/api/state', '/api/party/media') or getattr(request.state, 'colonist_moved', False) or getattr(request.state, 'monopoly_moved', False)
     if request.method == 'POST' and request.url.path.startswith('/api/') and should_save:
         mark_dirty()
     return response
@@ -157,6 +157,7 @@ for mode in ('boss','domination'):GAME_MODES[mode]={'party':False,'standalone':T
 GAME_MODES['codenames'] = {'party': False, 'standalone': True}
 GAME_MODES['colonist'] = {'party': False, 'standalone': True}
 GAME_MODES['monopoly'] = {'party': False, 'standalone': True}
+GAME_MODES['sigame'] = {'party': True, 'standalone': True}
 GAME_MODES['bunker'] = {'party': False, 'standalone': True}
 
 class MonopolySettings(BaseModel):
@@ -207,7 +208,24 @@ class WritingAction(Credentials):
     round: int = Field(ge=1)
     value: str = Field(max_length=200)
 
+class SIQuestion(BaseModel):
+    kind: Literal['simple','stake','stakeAll','secret','secretPublicPrice','secretNoQuestion','noRisk'] = 'simple'
+    theme: str = Field(default='', max_length=160)
+    prices: list[Annotated[int, Field(ge=0, le=1000000)]] = Field(default_factory=list, max_length=101)
+    exclude: bool = False
+    topic: str = Field(min_length=1, max_length=160)
+    question: str = Field(max_length=4000)
+    answer: str = Field(min_length=1, max_length=2000)
+    price: int = Field(ge=0, le=1000000)
+    media: list[Literal['image','audio','video']] = Field(default_factory=list, max_length=5)
+
+class SIPack(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    boards: list[Annotated[list[SIQuestion], Field(min_length=1, max_length=100)]] = Field(min_length=1, max_length=12)
+    finals: list[SIQuestion] = Field(default_factory=list, max_length=50)
+
 class PartyStart(Credentials):
+    pack: SIPack | None = None
     game_id: str = Field(max_length=20)
     rounds: Literal[5, 10, 15, 25, 50, 100] = 10
 
@@ -858,6 +876,46 @@ async def writing_next(body: Credentials):
         except ValueError as error: raise HTTPException(400, str(error))
         return writing_game.view(room, body.token)
 
+# Keep only short-lived media chunks outside the persisted room state.
+si_media = {}
+
+
+class SIChunk(Credentials):
+    instance: str = Field(max_length=40)
+    board: int
+    cell: int
+    item: int = Field(ge=0, le=4)
+    part: int = Field(ge=0, le=63)
+    data: str | None = Field(default=None, max_length=524288, pattern=r'^[A-Za-z0-9+/=]*$')
+    last: bool = False
+
+
+@app.post('/api/party/media')
+async def si_chunk(body: SIChunk):
+    room = get_room(body.code)
+    host = authenticate(room, body.token)
+    g = room.get('party')
+    if not g or g['id'] != 'sigame' or body.instance != g['instance']:
+        raise HTTPException(409, 'Партия сменилась')
+    question = party.sigame.current(g)
+    if not question or g['phase'] not in ('buzz','judge','result','write','review','finished'):
+        raise HTTPException(409, 'Медиа ещё не открыто')
+    cell = party.sigame.cell_id(g)
+    if not question or body.board != g['board'] or body.cell != cell or body.item >= len(question['media']):
+        raise HTTPException(409, 'Вопрос сменился')
+    key = (body.instance, body.board, cell, body.item, body.part)
+    if body.data is not None:
+        if not host:
+            raise HTTPException(403, 'Только ведущий передаёт файлы')
+        if key not in si_media:
+            if len(si_media) >= 256:
+                raise HTTPException(429, 'Слишком много медиа, попробуйте позже')
+            asyncio.get_running_loop().call_later(180, si_media.pop, key, None)
+        si_media[key] = (body.data, body.last)
+        return {}
+    return si_media.get(key)
+
+
 @app.post('/api/party/start')
 async def party_start(body: PartyStart):
     async with lock:
@@ -866,7 +924,7 @@ async def party_start(body: PartyStart):
         require_game(room, body.game_id)
         require_ready(room)
         archive_scores(room)
-        try: party.start(room, body.game_id, body.rounds)
+        try: party.start(room, body.game_id, body.rounds, body.pack.model_dump() if body.pack else None)
         except ValueError as error: raise HTTPException(400, str(error))
         room['state'] = None; room['detective'] = None; room['quiz'] = None; room['writing'] = None
         return party.view(room, body.token)

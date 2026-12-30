@@ -1,0 +1,309 @@
+"""Битва умов. The room host judges spoken answers and written final bets."""
+import math
+import random
+import secrets
+import time
+
+TOPICS = {
+    'Космос': [
+        ('Какая звезда ближе всего к Земле?', 'Солнце'),
+        ('Какую планету называют красной?', 'Марс'),
+        ('Как называется наша галактика?', 'Млечный Путь'),
+        ('У какой планеты спутники Ио и Европа?', 'Юпитер'),
+        ('Как называется ближайшая к Солнцу точка орбиты планеты?', 'Перигелий')],
+    'На карте': [
+        ('В какой стране находится Пиза?', 'Италия'),
+        ('Какая река делит Лондон на два берега?', 'Темза'),
+        ('Какие горы разделяют Испанию и Францию?', 'Пиренеи'),
+        ('Назовите столицу Канады.', 'Оттава'),
+        ('Какое море ограничено течениями и не имеет берегов?', 'Саргассово')],
+    'За столом': [
+        ('Из какой ягоды традиционно делают изюм?', 'Виноград'),
+        ('Какой орех перемалывают с сахаром для классического марципана?', 'Миндаль'),
+        ('Какое бобовое лежит в основе классического хумуса?', 'Нут'),
+        ('Из какой крупы варят поленту?', 'Кукурузная'),
+        ('Рыльца какого цветка превращают в шафран?', 'Крокус')],
+    'Музыка': [
+        ('Сколько струн у классической гитары?', 'Шесть'),
+        ('Как зовут человека с палочкой перед оркестром?', 'Дирижёр'),
+        ('Как называется пение без инструментального сопровождения?', 'А капелла'),
+        ('Кто написал балет «Щелкунчик»?', 'Пётр Чайковский'),
+        ('Как называется самый низкий женский певческий голос?', 'Контральто')],
+    'Живой мир': [
+        ('Какое животное строит плотины на реках?', 'Бобр'),
+        ('Сколько ног у паука?', 'Восемь'),
+        ('Какой орган помогает рыбам дышать под водой?', 'Жабры'),
+        ('Как называется личинка лягушки?', 'Головастик'),
+        ('Какое австралийское млекопитающее откладывает яйца и имеет клюв?', 'Утконос')],
+    'Слова': [
+        ('Какую букву добавляют к слову «рот», чтобы получить животное, живущее под землёй?', 'К — крот'),
+        ('Как называются слова с противоположным значением?', 'Антонимы'),
+        ('Как называют слово, которое одинаково читается в обе стороны?', 'Палиндром'),
+        ('Как называется сочетание вроде «горячий лёд»?', 'Оксюморон'),
+        ('Какая фигура речи преуменьшает размер, как в выражении «мальчик с пальчик»?', 'Литота')],
+    'Спорт': [
+        ('Сколько колец на олимпийском флаге?', 'Пять'),
+        ('Сколько очков приносит точный штрафной бросок в баскетболе?', 'Одно'),
+        ('В каком виде спорта используют камни и щётки на льду?', 'Кёрлинг'),
+        ('Как называется нулевой счёт по-английски в теннисе?', 'Love'),
+        ('Как называется победа в дзюдо одним чистым броском с высшей оценкой?', 'Иппон')],
+    'Числа': [
+        ('Сколько минут в полутора часах?', '90'),
+        ('Сколько рёбер у куба?', '12'),
+        ('Чему равно наименьшее двузначное простое число?', '11'),
+        ('Сколько разных порядков возможно для четырёх разных книг на полке?', '24'),
+        ('Сколько нулей в конце произведения всех целых чисел от 1 до 20?', '4')],
+}
+
+FINALS = [
+    ('Время', 'Сколько раз за полные сутки минутная стрелка обгоняет часовую?', '22'),
+    ('География', 'Какое государство занимает весь материк и остров Тасманию?', 'Австралия'),
+    ('Логика', 'В ящике носки трёх цветов. Сколько нужно достать вслепую, чтобы наверняка получить пару одного цвета?', '4'),
+    ('Литература', 'Кто придумал страну Лилипутию и отправил туда Гулливера?', 'Джонатан Свифт'),
+]
+
+
+def start(room, pack=None):
+    players = {t: p['name'] for t, p in room['players'].items()}
+    if not players:
+        raise ValueError('Пригласите хотя бы одного игрока')
+    if pack is None:
+        board = [dict(topic=name, price=100*(i+1), question=q, answer=a, media=[])
+                 for name in random.sample(list(TOPICS), 5)
+                 for i, (q, a) in enumerate(TOPICS[name])]
+        for i, kind in zip(random.sample(range(1, 25), 5),
+                           ['secret', 'stake', 'noRisk', 'secretPublicPrice', 'stakeAll']):
+            board[i].update(kind=kind, exclude=True, prices=[100, 500])
+        pack = dict(name='Разминка', boards=[board], finals=[
+            dict(topic=t, question=q, answer=a, media=[]) for t, q, a in FINALS])
+    room['party'] = dict(id='sigame', instance=secrets.token_urlsafe(12), round=1,
+        phase='board', eligible=players, chooser=random.choice(list(players)),
+        scores={t: dict(name=name, score=0) for t, name in players.items()},
+        pack=pack, board=0, used=[], finals=list(range(len(pack['finals']))),
+        ending=False, bets={}, answers={}, verdicts={}, deadline=None)
+
+
+def advance(g, phase, seconds=None):
+    # Version each turn so a delayed click can't judge a different player.
+    g['round'] += 1
+    g['phase'] = phase
+    g['deadline'] = time.time() + seconds if seconds else None
+
+
+def update(room):
+    g = room['party']
+    if g['deadline'] and time.time() >= g['deadline']:
+        advance(g, 'result' if g['phase'] == 'buzz' else 'review')
+
+
+def next_round(room):
+    g = room['party']
+    if g['phase'] != 'result':
+        raise ValueError('Вопрос ещё не завершён')
+    g.update(bets={}, answers={}, verdicts={})
+    if len(g['used']) == len(g['pack']['boards'][g['board']]):
+        next_board(g)
+    else:
+        advance(g, 'board')
+
+
+def next_board(g):
+    g.update(answers={}, bets={}, verdicts={})
+    if g['board'] + 1 < len(g['pack']['boards']):
+        g['board'] += 1
+        g['used'] = []
+        advance(g, 'board')
+    elif not g['finals']:
+        advance(g, 'finished')
+    else:
+        g.update(ending=True, order=sorted(g['scores'], key=lambda t: g['scores'][t]['score']))
+        advance(g, 'remove' if len(g['finals']) > 1 else 'bet')
+
+
+def cell_id(g):
+    return -1-g['finals'][0] if g['ending'] else g['used'][-1]
+
+
+def current(g):
+    if g['phase'] in ('board', 'remove') or (g['phase']=='finished' and not g['ending']):
+        return None
+    if g['ending']:
+        return g['pack']['finals'][g['finals'][0]]
+    return g['pack']['boards'][g['board']][g['used'][-1]]
+
+
+def select(g, cell):
+    g['used'].append(cell)
+    q = g['pack']['boards'][g['board']][cell]
+    kind = q.get('kind', 'simple')
+    g.update(kind=kind, actor=None, tried=[], price=q['price'], prices=q.get('prices') or [q['price']])
+    if kind == 'stake':
+        others = [t for t in g['scores'] if t != g['chooser']]
+        g.update(order=[g['chooser']] + sorted(others, key=lambda t: g['scores'][t]['score']),
+                 all_in=False, leader=None)
+        advance(g, 'auction')
+    elif kind.startswith('secret'):
+        advance(g, 'give')
+    elif kind == 'stakeAll':
+        advance(g, 'bet')
+    elif kind == 'noRisk':
+        g.update(actor=g['chooser'], price=q['price']*2)
+        advance(g, 'judge')
+    else:
+        advance(g, 'buzz', 45 if q['media'] else 20)
+
+
+def give(g, target):
+    if target == g['chooser'] and current(g).get('exclude') and len(g['scores']) > 1:
+        raise ValueError('Передайте вопрос сопернику')
+    g['actor'] = target
+    if g['kind'] == 'secretNoQuestion':
+        g['price'] = max(g['prices'])
+        g['scores'][target]['score'] += g['price']
+        g['chooser'] = target
+        advance(g, 'result')
+    elif len(g['prices']) == 1:
+        g['price'] = g['prices'][0]
+        advance(g, 'judge')
+    else:
+        advance(g, 'cost')
+
+
+def auction(g, kind, value):
+    queue = g['order']
+    bidder = queue[0]
+    limit = g['scores'][bidder]['score']
+    if kind == 'pass' and g['leader']:
+        queue.pop(0)
+    elif kind == 'bid' and value.isdecimal():
+        amount = int(value)
+        nominal = not g['leader'] and amount == g['price']
+        if not nominal and (amount <= g['price'] or amount > limit or (g['all_in'] and amount != limit)):
+            raise ValueError('Недопустимая ставка')
+        g.update(leader=bidder, price=amount, all_in=amount == limit and limit > 0)
+        queue.append(queue.pop(0))
+    else:
+        raise ValueError('Начните с номинала или повысьте ставку')
+    queue[:] = [t for t in queue if t == g['leader'] or g['scores'][t]['score'] > g['price']]
+    if len(queue) == 1:
+        g['actor'] = g['leader']
+        advance(g, 'judge')
+    else:
+        advance(g, 'auction')
+
+
+def action(room, token, kind, value):
+    g = room['party']
+    update(room)
+    host = token == room['host']
+    phase = g['phase']
+    scores = g['scores']
+    player = token in scores and not host
+    target = list(scores)[int(value)] if value in map(str, range(len(scores))) else None
+    if phase == 'board' and kind == 'pick' and (host or token == g['chooser']):
+        board = g['pack']['boards'][g['board']]
+        if value not in map(str, range(len(board))) or int(value) in g['used']:
+            raise ValueError('Выберите свободную ячейку')
+        select(g, int(value))
+    elif phase == 'give' and kind == 'give' and target and (host or token == g['chooser']):
+        give(g, target)
+    elif phase == 'cost' and kind == 'cost' and (host or token == g['actor']) and value in map(str,g['prices']):
+        g['price'] = int(value)
+        advance(g, 'judge')
+    elif phase == 'auction' and (host or token == g['order'][0]):
+        auction(g, kind, value)
+    elif phase == 'remove' and kind == 'remove' and (host or token == g['order'][0]) and value in map(str,g['finals']):
+        g['finals'].remove(int(value))
+        g['order'].append(g['order'].pop(0))
+        advance(g, 'bet' if len(g['finals']) == 1 else 'remove')
+    elif phase == 'buzz' and player and kind == 'buzz' and token not in g['tried']:
+        g['actor'] = token
+        g['tried'].append(token)
+        advance(g, 'judge')
+    elif phase == 'judge' and host and kind in ('yes', 'no'):
+        actor = g['actor']
+        if kind == 'yes' or g['kind'] != 'noRisk':
+            scores[actor]['score'] += g['price'] if kind == 'yes' else -g['price']
+        if kind == 'yes' or g['kind'] != 'simple':
+            g['chooser'] = actor
+        if kind == 'no' and g['kind']=='simple' and set(room['players']).intersection(scores).difference(g['tried']):
+            g['actor'] = None
+            advance(g, 'buzz', 10)
+        else:
+            advance(g, 'result')
+    elif phase == 'buzz' and host and kind == 'skip':
+        advance(g, 'result')
+    elif phase == 'board' and host and kind == 'final':
+        next_board(g)
+    elif phase == 'bet' and player and kind == 'bet' and token not in g['bets']:
+        if not value.isdecimal() or not 0 <= int(value) <= max(0, scores[token]['score']):
+            raise ValueError('Ставка не может превышать ваш счёт')
+        g['bets'][token] = int(value)
+    elif phase == 'bet' and host and kind == 'open':
+        advance(g, 'write', 30)
+    elif phase == 'write' and player and kind == 'write' and token not in g['answers'] and value.strip():
+        g['answers'][token] = value.strip()[:160]
+        if set(g['answers']) == set(scores):
+            advance(g, 'review')
+    elif phase == 'write' and host and kind == 'close':
+        advance(g, 'review')
+    elif phase == 'review' and host and kind in ('yes', 'no') and target:
+        if target in g['verdicts'] or (kind == 'yes' and target not in g['answers']):
+            raise ValueError('Ответ недоступен')
+        g['verdicts'][target] = kind
+        scores[target]['score'] += g['bets'].get(target, 0) * (1 if kind == 'yes' else -1)
+        if len(g['verdicts']) == len(scores):
+            advance(g, 'finished' if g['ending'] else 'result')
+    else:
+        raise ValueError('Действие сейчас недоступно')
+
+
+def view(room, token):
+    update(room)
+    g = room['party']
+    phase = g['phase']
+    host = room['host'] == token
+    reveal = phase == 'review' or (phase in ('finished','result') and bool(g['verdicts']))
+    rows = []
+    for i, (t, score) in enumerate(g['scores'].items()):
+        row = dict(score, index=i, me=t == token, chooser=t==g['chooser'],
+                   betPlaced=t in g['bets'], sent=t in g['answers'])
+        if reveal:
+            row.update(bet=g['bets'].get(t, 0), answer=g['answers'].get(t), verdict=g['verdicts'].get(t))
+        rows.append(row)
+    data = {k: g[k] for k in ('instance','round','phase','used','board','ending')}
+    pack = g['pack']
+    data.update(pack=pack['name'], boards=len(pack['boards']), hasFinal=bool(pack['finals']))
+    data.update(game_id='sigame', title='Битва умов', scores=sorted(rows, key=lambda r: -r['score']),
+                chooser=g['eligible'][g['chooser']], canPick=host or token == g['chooser'],
+                remaining=math.ceil(max(0, (g['deadline'] or 0) - time.time())))
+    if phase == 'board':
+        data['cells'] = [dict(topic=c['topic'], price=c['price']) for c in pack['boards'][g['board']]]
+    if phase in ('auction','remove'):
+        turn = g['order'][0]
+        data.update(turn=g['eligible'][turn], canMove=host or turn==token, limit=g['scores'][turn]['score'])
+        if phase == 'auction':
+            data.update(leader=g['eligible'].get(g['leader']), allIn=g['all_in'], price=g['price'])
+        else:
+            data['themes'] = [dict(index=i,name=pack['finals'][i]['topic']) for i in g['finals']]
+    q = current(g)
+    if q is None:
+        return data
+    data['kind'] = 'stakeAll' if g['ending'] else g['kind']
+    if phase == 'give':
+        data.update(exclude=q.get('exclude') and len(rows)>1)
+    if phase == 'cost' or (phase=='give' and g['kind']=='secretPublicPrice'):
+        data.update(prices=g['prices'], canCost=host or token==g['actor'], actor=g['eligible'].get(g['actor']))
+    if phase!='give' or g['kind']=='secretPublicPrice':
+        data['topic'] = q.get('theme') or q['topic']
+    if phase in ('buzz','judge','result') and g['kind']!='stakeAll':
+        data.update(price=g['price'], actor=g['eligible'].get(g['actor']),
+                    canBuzz=token in g['eligible'] and token not in g['tried'])
+    if phase in ('buzz','judge','result','write','review','finished'):
+        data.update(media=q['media'], cell=cell_id(g), question=q['question'])
+    if phase in ('result','review','finished') or (host and phase in ('buzz','judge')):
+        data['answer'] = q['answer']
+    if phase=='bet':
+        data['myBet'] = g['bets'].get(token)
+    return data
+
