@@ -63,8 +63,8 @@ FINALS = [
 ]
 
 
-DEFAULT_TIMERS = dict(choice=10, think=7, answer=10, penalty=3, respect_pack=1)
-TIMER_LIMITS = dict(choice=(5,120), think=(0,120), answer=(3,120), penalty=(1,10), respect_pack=(0,1))
+DEFAULT_TIMERS = dict(choice=10, think=7, answer=30, oral=8, verdict=8, written=0, penalty=3, respect_pack=1)
+TIMER_LIMITS = dict(choice=(5,120), think=(0,120), answer=(3,120), oral=(5,30), verdict=(5,15), written=(0,1), penalty=(1,10), respect_pack=(0,1))
 
 
 def start(room, pack=None):
@@ -196,6 +196,10 @@ def advance(g, phase, seconds=None, reading=0):
     g['phase'] = phase
     if phase == 'board':
         seconds = g['timers']['choice']
+    if phase == 'judge':
+        settings = g['timers']
+        seconds = settings['answer'] if settings['written'] else settings['oral']
+        g.update(written=bool(settings['written']), reply=None, deciding=False)
     g['duration'] = seconds or 0
     g['reading'] = reading
     g['deadline'] = time.time() + seconds + reading if seconds else None
@@ -207,6 +211,10 @@ def update(room):
     g = room['party']
     ensure_roles(room)
     timers = g.setdefault('timers', DEFAULT_TIMERS.copy())
+    if 'written' not in timers:
+        g['timers'] = timers = {**DEFAULT_TIMERS, **timers}
+    if g['phase'] == 'judge' and not g['deadline']:
+        advance(g, 'judge')
     if g['phase'] == 'board' and not g['deadline']:
         g['duration'] = timers['choice']
         g['deadline'] = (g.get('paused') or time.time()) + timers['choice']
@@ -215,7 +223,12 @@ def update(room):
     if g['phase'] == 'board':
         board = g['pack']['boards'][g['board']]
         free = [i for i in range(len(board)) if i not in g['used']]
-        select(g, random.choice(free))
+        select(g, random.choice(free), automatic=True)
+    elif g['phase'] == 'judge':
+        if not g['deciding'] and not g['written']:
+            start_decision(g, g['deadline'])
+        if time.time() >= g['deadline']:
+            judge(room, 'no')
     else:
         advance(g, 'result' if g['phase'] == 'buzz' else 'review')
 
@@ -265,7 +278,9 @@ def current(g):
     return g['pack']['boards'][g['board']][g['used'][-1]]
 
 
-def select(g, cell):
+def select(g, cell, automatic=False):
+    g['picked_at'] = time.time()
+    g['picked_by'] = 'Автовыбор' if automatic else g['eligible'][g['chooser']]
     g['used'].append(cell)
     q = g['pack']['boards'][g['board']][cell]
     kind = q.get('kind', 'simple')
@@ -328,9 +343,33 @@ def auction(g, kind, value):
         advance(g, 'auction')
 
 
+def start_decision(g, start):
+    g['deciding'] = True
+    g['duration'] = g['timers']['verdict']
+    g['deadline'] = start + g['duration']
+
+
+def judge(room, kind):
+    g = room['party']
+    scores = g['scores']
+    actor = g['actor']
+    if kind == 'yes' or g['kind'] != 'noRisk':
+        scores[actor]['score'] += g['price'] if kind == 'yes' else -g['price']
+    if kind == 'yes':
+        g['chooser'] = actor
+    if kind == 'no' and g['kind']=='simple' and (set(room['players']) | {room['host']}).intersection(scores).difference(g['tried']):
+        g['actor'] = None
+        advance(g, 'buzz', g['timers']['answer'])
+    else:
+        advance(g, 'result')
+
+
 def action(room, token, kind, value):
     g = room['party']
+    version = g['round']
     update(room)
+    if version != g['round']:
+        return
     host = token == g['presenter']
     if kind == 'timer' and (host or token == room['host']):
         return configure(g, value)
@@ -364,6 +403,8 @@ def action(room, token, kind, value):
         if value not in map(str, range(len(board))) or int(value) in g['used']:
             raise ValueError('Выберите свободную ячейку')
         select(g, int(value))
+        if host:
+            g['picked_by'] = g['presenter_name']
     elif phase == 'give' and kind == 'give' and target and (host or token == g['chooser']):
         give(g, target)
     elif phase == 'cost' and kind == 'cost' and (host or token == g['actor']) and value in map(str,g['prices']):
@@ -393,16 +434,12 @@ def action(room, token, kind, value):
         if not (set(room['players']) | {room['host']}).intersection(scores).difference(g['tried']):
             advance(g, 'result')
     elif phase == 'judge' and host and kind in ('yes', 'no'):
-        actor = g['actor']
-        if kind == 'yes' or g['kind'] != 'noRisk':
-            scores[actor]['score'] += g['price'] if kind == 'yes' else -g['price']
-        if kind == 'yes' or g['kind'] != 'simple':
-            g['chooser'] = actor
-        if kind == 'no' and g['kind']=='simple' and (set(room['players']) | {room['host']}).intersection(scores).difference(g['tried']):
-            g['actor'] = None
-            advance(g, 'buzz', g['timers']['answer'])
-        else:
-            advance(g, 'result')
+        if g['written'] and not g['reply'] and kind == 'yes':
+            raise ValueError('Ответ ещё не отправлен')
+        judge(room, kind)
+    elif phase == 'judge' and kind == 'reply' and token == g['actor'] and g['written'] and not g['deciding'] and value.strip():
+        g['reply'] = value.strip()[:240]
+        start_decision(g, time.time())
     elif phase == 'buzz' and host and kind == 'skip':
         advance(g, 'result')
     elif phase == 'board' and host and kind == 'final':
@@ -466,6 +503,15 @@ def view(room, token):
                 remaining=math.ceil(left), remainingMs=math.ceil(left*1000),
                 durationMs=round(g.get('duration',left)*1000), readingMs=math.ceil(reading*1000),
                 readDurationMs=round(g.get('reading',0)*1000), timers=g['timers'].copy())
+    data['reading'] = bool(reading)
+    if reading:
+        data.update(remaining=0, remainingMs=0, durationMs=0, readingMs=0, readDurationMs=0)
+        if not (host or token == room['host']):
+            data['timers'].pop('think', None)
+    if phase == 'judge':
+        data.update(written=g['written'], deciding=g['deciding'], myTurn=token==g['actor'])
+        if host or token == g['actor']:
+            data['reply'] = g['reply']
     if phase == 'board':
         data['cells'] = [dict(topic=c['topic'], price=c['price']) for c in pack['boards'][g['board']]]
     if phase in ('auction','remove'):
@@ -478,6 +524,8 @@ def view(room, token):
     q = current(g)
     if q is None:
         return data
+    if not g['ending'] and now - g.get('picked_at',0) < 1.6:
+        data['selection'] = dict(topic=q['topic'], price=q['price'], by=g.get('picked_by'))
     data['kind'] = 'stakeAll' if g['ending'] else g['kind']
     if phase == 'give':
         data.update(exclude=q.get('exclude') and len(rows)>1)

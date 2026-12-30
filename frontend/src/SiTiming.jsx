@@ -26,18 +26,18 @@ export function useGameClock(g,me){
   },[running])
   const elapsed=g.paused?0:Math.max(0,tick-received)
   const remaining=Math.max(0,g.remainingMs-elapsed)
-  const reading=Math.max(0,g.readingMs-elapsed)
+  const reading=g.reading
   const stun=p=>Math.max(0,(p?.stunMs||0)-elapsed)
   return {remaining,reading,stun,mine:stun(me)}
 }
 
 export function TimeBar({g,clock}){
-  if(!g.durationMs)return null
-  const label=g.phase==='board'?'Выбор вопроса':g.phase==='write'?'Запись ответа':clock.reading?'Раздумье':'Можно отвечать'
-  const duration=clock.reading?g.readDurationMs:g.durationMs
-  const ms=clock.reading||clock.remaining
+  if(g.reading||!g.durationMs)return null
+  const label=g.phase==='board'?'Выбор вопроса':g.phase==='write'?'Запись ответа':g.phase==='judge'?(g.deciding?'Решение ведущего':g.written?'Письменный ответ':'Устный ответ'):'Можно отвечать'
+  const duration=g.durationMs
+  const ms=clock.remaining
   const percent=Math.max(0,Math.min(100,100*ms/duration))
-  return <div className={'si-timer '+(clock.reading?'think':g.phase)} role="progressbar"
+  return <div className={'si-timer '+g.phase} role="progressbar"
     aria-label={label} aria-valuenow={Math.ceil(percent)} aria-valuemin={0} aria-valuemax={100}>
     <strong>{g.paused?'Пауза':label}</strong>
     <div><i key={label} style={{transform:'scaleX('+(percent/100)+')'}}/></div>
@@ -49,7 +49,7 @@ export function useBindings(g,clock,send,busy,tab){
   const [keys,setKeys]=useState(readKeys)
   const [capture,record]=useState(null)
   const [warning,warn]=useState('')
-  const ready=g.eligibleBuzz&&!g.paused&&!busy&&!clock.mine&&clock.remaining>0
+  const ready=g.eligibleBuzz&&!g.paused&&!busy&&!clock.mine&&(clock.remaining>0)
   function press(action){
     if(!ready||action==='pass'&&clock.reading)return
     send(action,clock.reading?'early':'')
@@ -80,7 +80,7 @@ export function useBindings(g,clock,send,busy,tab){
         if(e.target.closest?.('.si-bar button')&&['Space','Enter'].includes(e.code))e.preventDefault()
         return
       }
-      if(e.target.closest?.('button:focus-visible')&&['Space','Enter'].includes(e.code)&&!e.target.closest('.si-bar'))return
+      if(e.target.closest?.('button:focus-visible')&&e.code==='Enter'&&!e.target.closest('.si-bar'))return
       e.preventDefault()
       if(!e.repeat)press(action)
     }
@@ -95,12 +95,20 @@ const fields=[
   ['choice','Выбор вопроса',times],
   ['think','Раздумье',[0,1,2,3,4,...times]],
   ['answer','Приём ответов',[3,4,...times]],
+  ['oral','Устный ответ',times.filter(n=>n<=30)],
+  ['verdict','Решение',times.filter(n=>n<=15)],
   ['penalty','Фальстарт',[1,2,3,4,5,6,7,8,9,10]]
 ]
 
-export function TimingSettings({g,bindings,send,busy}){
+export function TimingSettings({g,bindings,send,busy,theme,setTheme}){
   const {keys,capture,record,warning}=bindings
   return <section className="si-timing-settings">
+    <label>Тема<select value={theme} onChange={e=>{setTheme(e.target.value);try{localStorage.setItem('si-theme',e.target.value)}catch{}}}>
+      <option value="classic">Классика</option><option value="blue">Индиго</option><option value="night">Ночь</option>
+    </select></label>
+    <label>Режим<select value={g.timers.written} disabled={busy||!(g.isOwner||g.isPresenter)} onChange={e=>send('timer','written:'+e.target.value)}>
+      <option value="0">Устный</option><option value="1">Письменный</option>
+    </select></label>
     <h3>Клавиши</h3>
     {['buzz','pass'].map(action=><div key={action}>
       {action==='buzz'?'Ответить':'Пас'}
@@ -110,7 +118,7 @@ export function TimingSettings({g,bindings,send,busy}){
     </div>)}
     {capture&&<small>{warning||'Esc — отмена'}</small>}
     <h3>Таймеры</h3>
-    {fields.map(([name,label,values])=><label key={name}>{label}
+    {fields.filter(([name])=>name in g.timers).map(([name,label,values])=><label key={name}>{label}
       <select aria-label={label} value={g.timers[name]} disabled={busy||!(g.isOwner||g.isPresenter)}
         onChange={e=>send('timer',name+':'+e.target.value)}>
         {values.map(n=><option key={n} value={n}>{n} с</option>)}

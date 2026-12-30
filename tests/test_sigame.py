@@ -23,7 +23,8 @@ class SiGameTests(unittest.TestCase):
         clock.return_value=100
         self.begin(think=5.5)
         view=party.view(self.room,'a')
-        self.assertEqual(view['readingMs'],5500)
+        self.assertTrue(view['reading'])
+        self.assertEqual(view['remainingMs'],0)
         self.assertFalse(view['canBuzz'])
         clock.return_value=105
         self.do('a','buzz')
@@ -58,7 +59,8 @@ class SiGameTests(unittest.TestCase):
         self.do('host','timer','answer:15')
         self.do('host','timer','penalty:2')
         clock.return_value=105
-        self.assertEqual(party.view(self.room,'b')['readingMs'],8000)
+        self.assertTrue(party.view(self.room,'b')['reading'])
+        self.assertEqual(self.g['deadline']-self.g['duration']-clock.return_value,8)
         self.assertEqual(self.g['used'],[0])
         self.do('b','buzz')
         self.assertEqual(self.g['stuns']['b'],107)
@@ -71,16 +73,47 @@ class SiGameTests(unittest.TestCase):
     def test_defaults_and_pause_reading(self, clock):
         clock.return_value=100
         self.begin(think=None)
-        self.assertEqual(party.view(self.room,'a')['readingMs'],7000)
+        self.assertTrue(party.view(self.room,'a')['reading'])
+        self.assertEqual(self.g['deadline']-self.g['duration']-clock.return_value,7)
         clock.return_value=101
         self.do('host','pause')
         clock.return_value=161
         self.do('host','pause')
-        self.assertEqual(party.view(self.room,'a')['readingMs'],6000)
+        self.assertTrue(party.view(self.room,'a')['reading'])
+        self.assertEqual(self.g['deadline']-self.g['duration']-clock.return_value,6)
         clock.return_value=167
         self.do('a','buzz')
         self.do('host','no')
         self.assertTrue(party.view(self.room,'b')['canBuzz'])
+
+    @patch('backend.sigame.time.time')
+    def test_oral_timeout_and_verdict(self, clock):
+        clock.return_value=100
+        self.begin()
+        self.assertEqual(party.view(self.room,'a')['remainingMs'],30000)
+        self.do('a','buzz')
+        clock.return_value=108
+        self.assertTrue(party.view(self.room,'host')['deciding'])
+        clock.return_value=116
+        self.assertTrue(party.view(self.room,'b')['canBuzz'])
+        self.assertEqual(self.g['scores']['a']['score'],-100)
+        self.do('b','buzz')
+        self.do('host','yes')
+        self.assertEqual(self.g['chooser'],'b')
+
+    @patch('backend.sigame.time.time')
+    def test_written_answer_private_and_timed(self, clock):
+        clock.return_value=100
+        self.begin()
+        self.do('host','timer','written:1')
+        self.do('b','buzz')
+        self.assertEqual(party.view(self.room,'b')['remainingMs'],30000)
+        self.do('b','reply','Test')
+        self.assertNotIn('reply',party.view(self.room,'a'))
+        self.assertEqual(party.view(self.room,'host')['reply'],'Test')
+        clock.return_value=109
+        self.assertEqual(party.view(self.room,'a')['phase'],'buzz')
+        self.assertEqual(self.g['scores']['b']['score'],-100)
 
     def test_buzzer(self):
         self.begin()

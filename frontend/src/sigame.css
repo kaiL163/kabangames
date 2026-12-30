@@ -195,7 +195,7 @@ body:has(.si) .reaction-dock,body:has(.si) .network-status.is-online{display:non
 .si-timer{display:flex;align-items:center;gap:1em;font-size:clamp(12px,1.2vw,20px);color:var(--ink);height:var(--bar);flex:none;font-variant-numeric:tabular-nums}
 .si-timer>div{flex:1;background:#d7d6bc;overflow:hidden;border-radius:20px;height:clamp(9px,1.7dvh,18px)}
 .si-timer i{display:block;height:100%;background:#235346;transform-origin:left;transition:transform 60ms linear}
-.si-timer.think i{background:#bd6b16}
+
 .si-timer.buzz i{background:#288553}
 .si-timer b{min-width:3em;text-align:right}
 .si-bar .hit.waiting{background:#776347;border-color:#776347}
@@ -215,9 +215,38 @@ body:has(.si) .reaction-dock,body:has(.si) .network-status.is-online{display:non
 .si-timing-settings input[type=checkbox]{flex:none;width:18px;height:18px;accent-color:var(--ink)}
 .si-timing-settings small{text-align:left;line-height:1.35}
 @media(min-width:741px) and (orientation:landscape){
- .si-timer{position:absolute;inset:0 0 auto}
+ .si-heading{position:absolute;inset:0 0 auto;height:var(--bar)}
 }
 @media(max-width:740px),(orientation:portrait){
  .si-timer{height:28px;padding:0 5px}
  .si-bar kbd{display:none}
 }
+.si-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;flex:none}
+.si-heading b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:1.15em}
+.si-heading span,.si-turn{background:var(--ink);color:var(--paper);padding:.25em .6em;border-radius:6px;font-weight:700}
+.si-turn{position:absolute;left:2px;top:2px;font-size:.8em;pointer-events:none}
+.si .si-timer{height:clamp(22px,4dvh,38px)}
+.si-timer.judge i{background:#bd6b16}
+.si-bar>strong{align-self:center;text-align:center}
+.si-pick{pointer-events:none;position:absolute;inset:12% 6% 20%;z-index:2;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;gap:1dvh;border-radius:16px;background:var(--ink);color:var(--paper);animation:si-select 1.35s both;box-shadow:0 6px 25px #0005}
+.si-pick small{font-size:1.25em}
+.si-pick strong{font-size:clamp(21px,3vw,52px)}
+.si-pick b{font-size:clamp(32px,6vw,88px);color:#ffc86b}
+@keyframes si-select{from{opacity:0;transform:scale(.7)}15%,75%{opacity:1;transform:scale(1)}to{opacity:0;transform:scale(1.05);visibility:hidden}}
+@media(prefers-reduced-motion:reduce){.si-pick{transform:none!important}}
+.si[data-si-theme=blue]{--ink:#172e70;--field:#112565;--paper:#edf1ff;--blue:#193888}
+.si[data-si-theme=night]{--ink:#d5ecff;--field:#19283a;--paper:#111d2c;--blue:#415b7a}
+.si[data-si-theme=night] .si-content,.si[data-si-theme=night] .si-log small,.si[data-si-theme=night] .si-log p b,.si[data-si-theme=night] .si-timing-settings small{color:#d5ecff}
+.si[data-si-theme=night] .si-pick,.si[data-si-theme=night] .si-people .si-member[aria-expanded=true],.si[data-si-theme=night] .si-log p,.si[data-si-theme=night] .si-scores article.active,.si[data-si-theme=night] .si-scores .mine{background:#315270;color:white}
+.si[data-si-theme=night] .si-scores .active strong{background:#285e4a}
+.si[data-si-theme=night] .si-log:before{opacity:.13}
+.si[data-si-theme=night] .si-row button:enabled:hover{background:#354a66}
+.si[data-si-theme=night] .si-people small,.si[data-si-theme=night] .si-settings .camera-publisher{color:#395c54}
+.si[data-si-theme=night] .si-people small{color:#9bc6fa}
+.si[data-si-theme=night] .si-score-editor input,.si[data-si-theme=night] .si-score-editor button{color:#172938}
+.si[data-si-theme=night] .si-score-editor button[type=submit]{color:white}
+.si[data-si-theme=night] .si-timer i{background:#4cb693}
+.si[data-si-theme=night] .si-timer>div{background:#39506c}
+.si[data-si-theme=night] .si-settings button,.si[data-si-theme=night] .si-upload,.si[data-si-theme=night] .si-question button{background:#375575;color:white}
+@media(max-width:740px),(orientation:portrait){.si-heading{height:24px}.si-turn{font-size:9px}}
+.si[data-si-theme=night] input{color:#111d2c}.si[data-si-theme=night] input::placeholder{color:#385269}.si[data-si-theme=night] .si-timing-settings select,.si[data-si-theme=night] .si-timing-settings button{color:#f8f0db;background:#315270}

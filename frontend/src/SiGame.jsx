@@ -62,6 +62,7 @@ export default function SiGame(props){
 
 function Table({game:g,room,act,back,rules,busy,error,api,managePlayer}){
   const camera=React.useContext(CameraContext)
+  const [theme,setTheme]=useState(()=>{try{return localStorage.getItem('si-theme')||'classic'}catch{return 'classic'}})
   const [tab,open]=useState('')
   const [full,setFull]=useState(false)
   const portraits=usePortraits(g,room,api)
@@ -88,7 +89,7 @@ function Table({game:g,room,act,back,rules,busy,error,api,managePlayer}){
   const hint={
     board:g.canPick&&!host?'Ты выбираешь следующий вопрос':g.chooser+', выбери следующий вопрос',
     buzz:clock.mine?'Фальстарт! Блокировка '+Math.ceil(clock.mine/1000)+' с':clock.reading?'Думаем. Ждём сигнала':host?'Ждём нажатия кнопки':g.eligibleBuzz?'Можно отвечать':'Ждём других игроков',
-    judge:'Отвечает '+g.actor, result:'Правильный ответ', give:g.chooser+' передаёт вопрос',
+    judge:g.deciding?'Ведущий оценивает ответ':(g.written?'Пишет ':'Отвечает ')+g.actor, result:'Правильный ответ', give:g.chooser+' передаёт вопрос',
     auction:'Ставка игрока '+g.turn, cost:g.actor+' выбирает цену',remove:g.turn+' вычёркивает тему',
     bet:'Сделайте ставки', write:'Запишите ответ',review:'Проверяем ответы',finished:'Игра завершена'
   }[phase]
@@ -102,10 +103,10 @@ function Table({game:g,room,act,back,rules,busy,error,api,managePlayer}){
     <button className={'hit'+(clock.reading?' waiting':'')} disabled={!bindings.ready} onClick={()=>bindings.press('buzz')}>
       {clock.mine?'Фальстарт':clock.reading?'Жди сигнала':'Ответить'} <kbd>{keyName(bindings.keys.buzz)}</kbd>
     </button>
-  </>):phase==='judge'&&host?verdict():phase==='result'&&host?<button disabled={busy} onClick={()=>act('next',{})}>Дальше</button>:
+  </>):phase==='judge'&&host?(g.written&&!g.reply?<strong>Ждём ответ игрока</strong>:verdict()):phase==='result'&&host?<button disabled={busy} onClick={()=>act('next',{})}>Дальше</button>:
     ['board','result','judge'].includes(phase)&&me?complaints:null
   const exit=()=>{if(!g.isOwner||phase==='finished'||confirm('Остановить игру для всех?'))back()}
-  return <main className="si">
+  return <main className="si" data-si-theme={theme}>
     <aside className="si-left">
       <nav>
         <button onClick={exit} aria-label="В лобби" title="В лобби"><ArrowRightStartOnRectangleIcon/></button>
@@ -120,7 +121,10 @@ function Table({game:g,room,act,back,rules,busy,error,api,managePlayer}){
       <img className="si-professor" src="/images/si-professor.png" alt="Кабан-профессор"/>
     </aside>
     <section className="si-stage">
-      <TimeBar g={g} clock={clock}/>
+      <div className="si-heading"><b>{phase==='board'?'Выбирает · '+g.chooser:g.topic||g.pack}</b><span>{(phase==='judge'?g.written:g.timers.written)?'Письменно':'Устно'}</span></div>
+      {g.selection&&<div className="si-pick" key={g.board+'-'+g.used.length}>
+        <small>{g.selection.by}</small><strong>{g.selection.topic}</strong><b>{g.selection.price}</b>
+      </div>}
       <div className="si-content" inert={g.paused?'':undefined}>
       {phase==='board'?<div className="si-grid" style={{'--rows':groups.size,'--cols':Math.max(...Array.from(groups.values(),r=>r.length))}}>
         {[...groups].map(([topic,row],index)=><div className="si-row" key={topic}>
@@ -146,6 +150,12 @@ function Table({game:g,room,act,back,rules,busy,error,api,managePlayer}){
         </>}
         {g.question&&<h2>{g.question}</h2>}
         {g.media?.map((type,i)=><Media key={g.board+'-'+g.cell+'-'+i} game={g} room={room} api={api} type={type} item={i}/>)}
+        {phase==='judge'&&g.written&&g.myTurn&&!g.deciding&&<form key={g.round} onSubmit={e=>{e.preventDefault();send('reply',e.target.elements.reply.value)}}>
+          <input name="reply" autoFocus required maxLength={240} placeholder="Твой ответ" aria-label="Твой ответ"/>
+          <button disabled={busy}>Отправить</button>
+        </form>}
+        {phase==='judge'&&g.reply&&<p>{g.actor} · <b>{g.reply}</b></p>}
+        {phase==='judge'&&g.deciding&&host&&<p>Без решения ответ будет засчитан как неверный</p>}
         {g.answer&&<p>{['buzz','judge'].includes(phase)?'Только ведущему':'Ответ'} · <b>{g.answer}</b></p>}
         {phase==='bet'&&<h2>Сделайте ставки</h2>}
         {['bet','write'].includes(phase)&&<>
@@ -160,6 +170,7 @@ function Table({game:g,room,act,back,rules,busy,error,api,managePlayer}){
         {phase==='finished'&&<><h2>🏆 {scores.filter(p=>p.score===scores[0].score).map(p=>p.name).join(' · ')}</h2><button onClick={back}>В лобби</button></>}
       </div>}
       </div>
+      <TimeBar g={g} clock={clock}/>
       {g.paused?<div className="si-pause">Пауза</div>:controls&&<div className="si-actions si-bar">{controls}</div>}
       {error&&<p role="alert">{error}</p>}
     </section>
@@ -169,8 +180,9 @@ function Table({game:g,room,act,back,rules,busy,error,api,managePlayer}){
         {phase==='review'&&host&&!p.verdict&&(p.answer?verdict(p.index):<button disabled={busy} onClick={()=>send('no',p.index)}>Засчитать пропуск</button>)}
       </div>}
       {clock.stun(p)>0&&<span className="si-stun-label">Фальстарт · {Math.ceil(clock.stun(p)/1000)} с</span>}
+      {phase==='board'&&p.chooser&&<span className="si-turn">Выбирает</span>}
       <strong title={p.name}>{p.name}</strong><b>{p.score}</b>
     </article>)}</section>
-    <Sidebar {...{g,room,portraits,me,send,busy,rules,tab,open,next,managePlayer,bindings}}/>
+    <Sidebar {...{g,room,portraits,me,send,busy,rules,tab,open,next,managePlayer,bindings,theme,setTheme}}/>
   </main>
 }
