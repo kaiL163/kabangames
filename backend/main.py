@@ -18,12 +18,12 @@ try:
     from .detective import CASE, ANSWERS, EXPLANATION
     from . import quiz as quiz_game
     from . import writing_game
-    from . import party, codenames, tabletop, accounts, admin, sandbox, colonist, monopoly
+    from . import si_rooms, party, codenames, tabletop, accounts, admin, sandbox, colonist, monopoly
 except ImportError:
     from detective import CASE, ANSWERS, EXPLANATION
     import quiz as quiz_game
     import writing_game
-    import party
+    import party, si_rooms
     import codenames
     import tabletop
     import accounts
@@ -86,7 +86,8 @@ async def load_rooms():
                 room.setdefault('video_room', secrets.token_hex(12))
                 room.setdefault('video_password', secrets.token_hex(12))
                 room['updated'] = now
-                for player in room.get('players', {}).values(): player['seen'] = now
+                for token,player in room.get('players', {}).items():
+                    player['seen'] = now if not room.get('si') or si_rooms.online(room['si'],token) else -100
                 if room.get('monopoly'):
                     monopoly.restore(room['monopoly'])
                 rooms[code] = room
@@ -167,18 +168,6 @@ class MonopolySettings(BaseModel):
     seconds: Literal[30, 60, 90] = 60
     rules: Literal['classic', 'fast'] = 'classic'
 
-class Create(BaseModel):
-    client_id: str | None = Field(default=None, min_length=20, max_length=128)
-    name: str = Field(max_length=20)
-    game_id: str | None = Field(default=None, max_length=20)
-    monopoly: MonopolySettings | None = None
-
-class Join(BaseModel):
-    client_id: str | None = Field(default=None, min_length=20, max_length=128)
-    code: str = Field(max_length=4)
-    name: str = Field(max_length=20)
-    game_id: Literal['monopoly'] | None = None
-
 class GameState(BaseModel):
     game_id: str = Field(pattern='^(quiz|croc|truth|who|finish|twotruths|screenwriter|emoji|truefalse|words|cinema|filmguess|carquiz)$')
     host_prompt: str = Field(default='', max_length=500)
@@ -225,7 +214,24 @@ class SIPack(BaseModel):
     boards: list[Annotated[list[SIQuestion], Field(min_length=1, max_length=100)]] = Field(min_length=1, max_length=12)
     finals: list[SIQuestion] = Field(default_factory=list, max_length=50)
 
+class Create(BaseModel):
+    si: si_rooms.Options | None = None
+    pack: SIPack | None = None
+    client_id: str | None = Field(default=None, min_length=20, max_length=128)
+    name: str = Field(max_length=20)
+    game_id: str | None = Field(default=None, max_length=20)
+    monopoly: MonopolySettings | None = None
+
+class Join(BaseModel):
+    client_id: str | None = Field(default=None, min_length=20, max_length=128)
+    code: str = Field(max_length=4)
+    name: str = Field(max_length=20)
+    password: str = Field(default='', max_length=64)
+    resume: str | None = Field(default=None, max_length=128)
+    game_id: Literal['monopoly','sigame'] | None = None
+
 class PartyStart(Credentials):
+    presenter: str = Field(default='',max_length=40)
     pack: SIPack | None = None
     game_id: str = Field(max_length=20)
     rounds: Literal[5, 10, 15, 25, 50, 100] = 10
@@ -307,6 +313,13 @@ def authenticate(room, token):
     player = room['players'].get(token)
     if not host and not player:
         raise HTTPException(403, 'Подключение завершено. Войдите снова.')
+    if si := room.get('si'):
+        if token in si['left']:
+            raise HTTPException(403, 'Подключение завершено. Войдите снова.')
+        si['seen'][token] = time.time()
+        si_rooms.refresh(room)
+        host = token == room['host']
+        player = room['players'].get(token)
     if player:
         player['seen'] = time.monotonic()
     if sandbox.active_room.get() is not None:
@@ -319,6 +332,7 @@ def existing_client(client_id):
     if not client_id:
         return None
     for code, room in rooms.items():
+        if room.get('si'): continue
         if room.get('host_client') == client_id:
             return {'code': code, 'token': room['host'], 'host': True, 'name': room['host_name']}
         for token, player in room['players'].items():
@@ -351,6 +365,14 @@ def new_room(token, name, game_id, client_id=None, avatar=None):
     return room
 
 
+@app.get('/api/si/rooms')
+async def si_list():
+    async with lock:
+        prune()
+        return dict(rooms=[si_rooms.summary(code,r) for code,r in reversed(rooms.items()) if r.get('si')],
+                    defaults=party.sigame.HALL_TIMERS,limits=party.sigame.TIMER_LIMITS)
+
+
 @app.post('/api/create')
 async def create(body: Create, request: Request):
     name = body.name.strip()
@@ -364,8 +386,19 @@ async def create(body: Create, request: Request):
         settings['title'] = settings['title'].strip()
         if not settings['title']:
             raise HTTPException(400, 'Введите название партии')
+    if body.game_id == 'sigame':
+        opts = body.si or si_rooms.Options()
+        salt = secrets.token_hex(16)
+        password_hash = await asyncio.to_thread(si_rooms.digest, opts.password, salt) if opts.password else ''
     async with lock:
         prune()
+        if body.game_id == 'sigame':
+            timers = party.sigame.HALL_TIMERS.copy()
+            try:
+                for key, value in opts.timers.items():
+                    party.sigame.configure({'phase':'setup','timers':timers},f'{key}:{value}')
+            except ValueError as exc:
+                raise HTTPException(400,str(exc))
         existing = existing_client(body.client_id)
         if existing:
             return existing
@@ -377,6 +410,9 @@ async def create(body: Create, request: Request):
                 break
         token = secrets.token_urlsafe(32)
         rooms[code] = new_room(token, name, body.game_id, body.client_id, profile['avatar'] if profile else None)
+        if body.game_id == 'sigame':
+            si_rooms.setup(rooms[code], opts, request.state.account_id if profile else None,
+                           body.pack.model_dump() if body.pack else None, timers, salt, password_hash)
         if body.game_id == 'monopoly':
             if settings:
                 rooms[code]['monopoly']['settings'].update(settings)
@@ -386,11 +422,21 @@ async def create(body: Create, request: Request):
 @app.post('/api/join')
 async def join(body: Join, request: Request):
     profile = await accounts.current_profile(request)
+    candidate = ''
+    if body.password:
+        async with lock:
+            si = get_room(body.code).get('si')
+        if si and si['key']:
+            candidate = await asyncio.to_thread(si_rooms.digest, body.password, si['salt'])
     async with lock:
         prune()
         room = get_room(body.code)
         if body.game_id and room.get('selected_game') != body.game_id:
             raise HTTPException(409, 'По этому коду открыта другая игра.')
+        if room.get('si'):
+            resumed = si_rooms.enter(room,body,request.state.account_id if profile else None,candidate)
+            if resumed:
+                return resumed
         existing = existing_client(body.client_id)
         if existing:
             if existing['code'] != body.code.upper():
@@ -418,6 +464,11 @@ async def join(body: Join, request: Request):
         token = secrets.token_urlsafe(32)
         room['players'][token] = {'name': name, 'client_id': body.client_id, 'seen': time.monotonic()}
         room['players'][token]['avatar'] = profile['avatar'] if profile else None
+        if si := room.get('si'):
+            si['accounts'][token] = account
+            si['seen'][token] = time.time()
+            si_rooms.refresh(room)
+            return dict(code=body.code.upper(), token=token, host=token==room['host'],name=name)
         if city:
             room['players'][token]['account_id'] = account
         room['updated'] = time.monotonic()
@@ -441,6 +492,9 @@ async def state(body: Credentials, request: Request):
         test = sandbox.active_room.get()
         if test is None and si_game.get('id') == 'sigame' and version != si_game['round']:
             mark_dirty()
+        if si := room.get('si'):
+            result['si'] = dict(si_rooms.summary(body.code,room),voice=si['voice'],
+                                timers=si['timers'] if not si_game else {})
         unsaved = None
         if (island := room.get('colonist')):
             request.state.colonist_moved = colonist.bot_step(island, paced=True)
@@ -671,6 +725,17 @@ async def manage_player(body: ManagePlayer):
         target = next((token for token, player in room['players'].items() if player.get('public_id') == body.player_id), None)
         if not target:
             raise HTTPException(404, 'Игрок уже вышел из комнаты')
+        if si := room.get('si'):
+            if body.action == 'transfer':
+                if not si_rooms.online(si,target) or not si_rooms.online(si,si['owner']):
+                    raise HTTPException(409,'Передача недоступна, пока хост или игрок вне комнаты')
+                si['owner'] = target
+                si_rooms.swap(room,target)
+                return {'ok':True}
+            if room.get('party') or target==si['owner']:
+                raise HTTPException(409,'Это место зарезервировано')
+            si['accounts'].pop(target,None)
+            si['seen'].pop(target,None)
         if body.action == 'transfer':
             if (room.get('party') or {}).get('id') == 'sigame':
                 party.sigame.ensure_roles(room)
@@ -970,9 +1035,24 @@ async def party_start(body: PartyStart):
         prune(); room = get_room(body.code)
         if not authenticate(room, body.token): raise HTTPException(403, 'Только ведущий запускает игру')
         require_game(room, body.game_id)
+        presenter = None
+        if si := room.get('si'):
+            if room.get('party'):
+                raise HTTPException(409,'Игра уже началась')
+            if body.presenter:
+                presenter = next((t for t,p in room['players'].items()
+                                  if p.get('public_id')==body.presenter and si_rooms.online(si,t)),None)
+                if not presenter:
+                    raise HTTPException(409,'Выберите подключённого ведущего')
         require_ready(room)
         archive_scores(room)
-        try: party.start(room, body.game_id, body.rounds, body.pack.model_dump() if body.pack else None)
+        pack = body.pack.model_dump() if body.pack else room.get('si',{}).get('pack')
+        try:
+            party.start(room, body.game_id, body.rounds, pack)
+            if presenter:
+                party.sigame.change_presenter(room['party'],presenter)
+            if si and si['pack'] and not body.pack:
+                room['party']['media_owner'] = si['uploader']
         except ValueError as error: raise HTTPException(400, str(error))
         room['state'] = None; room['detective'] = None; room['quiz'] = None; room['writing'] = None
         return party.view(room, body.token)
@@ -1288,6 +1368,14 @@ async def leave(body: Credentials, request: Request):
         prune()
         room = get_room(body.code)
         host = authenticate(room, body.token)
+        if si := room.get('si'):
+            si['left'].append(body.token)
+            si['seen'].pop(body.token,None)
+            if not host:
+                room['players'][body.token]['seen'] = -100
+            room['ready'].pop(body.token,None)
+            si_rooms.refresh(room)
+            return {'ok':True}
         city = room.get('monopoly')
         if city and sandbox.active_room.get() is None:
             monopoly.leave(city, body.token)

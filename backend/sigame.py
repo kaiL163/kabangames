@@ -67,8 +67,20 @@ DEFAULT_TIMERS = dict(choice=10, think=7, answer=30, oral=8, verdict=8, written=
 TIMER_LIMITS = dict(choice=(5,120), think=(0,120), answer=(3,120), oral=(5,30), verdict=(5,15), written=(0,1), penalty=(1,10), respect_pack=(0,1))
 
 
+HALL_TIMERS = dict(DEFAULT_TIMERS, choice=30, remove=30, give=30, answer=5, interval=300,
+                   oral=25, special=25, write=45, bet=30, verdict=30, round=3600,
+                   reveal=2, image=5, partial=3, managed=0, progressive=0, deduct=1)
+TIMER_LIMITS.update(oral=(5,120), verdict=(5,300), interval=(0,1000), special=(5,120),
+                    remove=(1,120), give=(1,120), write=(1,120), bet=(1,120),
+                    round=(30,10800), reveal=(1,20), image=(1,15), partial=(1,20),
+                    managed=(0,1), progressive=(0,1), deduct=(0,1))
+
+
 def start(room, pack=None):
     players = {t: p['name'] for t, p in room['players'].items()}
+    si = room.get('si')
+    if si:
+        players = {t:n for t,n in players.items() if t not in si['accounts'] or time.time()-si['seen'].get(t,0)<25}
     if not players:
         raise ValueError('Пригласите хотя бы одного игрока')
     if pack is None:
@@ -87,6 +99,12 @@ def start(room, pack=None):
         pack=pack, board=0, used=[], finals=list(range(len(pack['finals']))),
         ending=False, bets={}, answers={}, verdicts={}, timers=DEFAULT_TIMERS.copy(),
         duration=DEFAULT_TIMERS['choice'], deadline=time.time()+DEFAULT_TIMERS['choice'])
+
+
+    if si:
+        timers = si['timers'].copy()
+        room['party'].update(timers=timers, duration=timers['choice'], deadline=time.time()+timers['choice'],
+                             round_end=time.time()+timers['round'])
 
 
 def ensure_roles(room):
@@ -194,11 +212,20 @@ def advance(g, phase, seconds=None, reading=0):
     # Version each turn so a delayed click can't judge a different player.
     g['round'] += 1
     g['phase'] = phase
+    g.pop('draw_at',None)
+    g.pop('buzzers',None)
+    timers = g['timers']
+    if 'round' in timers:
+        key = {'auction':'bet','cost':'give','result':'reveal'}.get(phase,phase)
+        if key in ('bet','give','remove','write','reveal'):
+            seconds = None if phase=='result' and timers['managed'] else timers[key]
     if phase == 'board':
         seconds = g['timers']['choice']
     if phase == 'judge':
         settings = g['timers']
         seconds = settings['answer'] if settings['written'] else settings['oral']
+        if 'special' in settings:
+            seconds = settings['oral' if g['kind']=='simple' else 'special']
         g.update(written=bool(settings['written']), reply=None, deciding=False)
     g['duration'] = seconds or 0
     g['reading'] = reading
@@ -218,12 +245,37 @@ def update(room):
     if g['phase'] == 'board' and not g['deadline']:
         g['duration'] = timers['choice']
         g['deadline'] = (g.get('paused') or time.time()) + timers['choice']
-    if g.get('paused') or not g['deadline'] or time.time() < g['deadline']:
+    if g.get('paused'):
+        return
+    now = time.time()
+    if g.get('draw_at') and now >= g['draw_at']:
+        g['actor'] = random.choice(g['buzzers'])
+        g['tried'].append(g['actor'])
+        advance(g,'judge')
+        return
+    if g['phase']=='board' and now >= g.get('round_end',math.inf):
+        return next_board(g)
+    if not g['deadline'] or now < g['deadline']:
         return
     if g['phase'] == 'board':
         board = g['pack']['boards'][g['board']]
         free = [i for i in range(len(board)) if i not in g['used']]
         select(g, random.choice(free), automatic=True)
+    elif g['phase']=='result':
+        next_round(room)
+    elif g['phase']=='give':
+        give(g,random.choice([t for t in g['scores'] if t!=g['chooser']] or [g['chooser']]))
+    elif g['phase']=='cost':
+        g['price'] = min(g['prices'])
+        advance(g,'judge')
+    elif g['phase']=='auction':
+        auction(g,'pass' if g['leader'] else 'bid',str(g['price']))
+    elif g['phase']=='remove':
+        g['finals'].remove(random.choice(g['finals']))
+        g['order'].append(g['order'].pop(0))
+        advance(g,'bet' if len(g['finals'])==1 else 'remove')
+    elif g['phase']=='bet':
+        advance(g,'write')
     elif g['phase'] == 'judge':
         if not g['deciding'] and not g['written']:
             start_decision(g, g['deadline'])
@@ -257,6 +309,8 @@ def next_board(g):
     g.update(answers={}, bets={}, verdicts={})
     if g['board'] + 1 < len(g['pack']['boards']):
         g['board'] += 1
+        if 'round_end' in g:
+            g['round_end'] = time.time()+g['timers']['round']
         g['used'] = []
         advance(g, 'board')
     elif not g['finals']:
@@ -301,6 +355,8 @@ def select(g, cell, automatic=False):
         timers = g['timers']
         reading = q.get('think') if timers['respect_pack'] else None
         g['stuns'] = {}
+        if reading is None and 'image' in timers and 'image' in q.get('media',[]):
+            reading = timers['partial'] if timers['progressive'] else timers['image']
         advance(g, 'buzz', timers['answer'], timers['think'] if reading is None else reading)
 
 
@@ -353,7 +409,7 @@ def judge(room, kind):
     g = room['party']
     scores = g['scores']
     actor = g['actor']
-    if kind == 'yes' or g['kind'] != 'noRisk':
+    if kind == 'yes' or (g['kind'] != 'noRisk' and g['timers'].get('deduct',1)):
         scores[actor]['score'] += g['price'] if kind == 'yes' else -g['price']
     if kind == 'yes':
         g['chooser'] = actor
@@ -386,6 +442,9 @@ def action(room, token, kind, value):
     if host and kind == 'pause' and phase != 'finished':
         now = time.time()
         if g.get('paused'):
+            for key in ('round_end','draw_at'):
+                if g.get(key):
+                    g[key] += now - g['paused']
             if g['deadline']:
                 g['deadline'] += now - g['paused']
             for t in g.get('stuns', {}):
@@ -424,6 +483,12 @@ def action(room, token, kind, value):
         if reading_left(g, now) or (kind == 'buzz' and value == 'early'):
             if kind == 'buzz':
                 stuns[token] = now + g['timers']['penalty']
+            return
+        if token in g.get('buzzers',[]):
+            return
+        if kind == 'buzz' and g['timers'].get('interval'):
+            g.setdefault('buzzers',[]).append(token)
+            g.setdefault('draw_at',min(g['deadline'],now+g['timers']['interval']/1000))
             return
         if kind == 'buzz':
             g['actor'] = token
@@ -537,7 +602,7 @@ def view(room, token):
         eligible = phase == 'buzz' and token in g['eligible'] and token not in g['tried']
         stunned = g.get('stuns', {}).get(token, 0) > now
         data.update(price=g['price'], actor=g['eligible'].get(g['actor']), eligibleBuzz=eligible,
-                    canBuzz=eligible and not reading and not g.get('paused') and not stunned)
+                    canBuzz=eligible and token not in g.get('buzzers',[]) and not reading and not g.get('paused') and not stunned)
     if phase in ('buzz','judge','result','write','review','finished'):
         data.update(media=q['media'], cell=cell_id(g), question=q['question'])
     if phase in ('result','review','finished') or (host and phase in ('buzz','judge')):

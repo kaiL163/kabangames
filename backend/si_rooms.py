@@ -1,0 +1,97 @@
+"""Presence and permanent seats for standalone quiz rooms."""
+import hashlib
+import secrets
+import time
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+
+
+class Options(BaseModel):
+    title: str = Field(default='', max_length=60)
+    password: str = Field(default='', max_length=64)
+    capacity: int = Field(default=4, ge=1, le=15)
+    timers: dict[str, int] = Field(default_factory=dict)
+    voice: str = Field(default='', max_length=300, pattern=r'^(https://[^\s]+)?$')
+
+
+def digest(password, salt):
+    return hashlib.pbkdf2_hmac('sha256', password.encode(), salt.encode(), 320000).hex()
+
+
+def setup(room, opts, account, pack, timers, salt, key):
+    owner = room['host']
+    room['si'] = dict(title=opts.title.strip() or 'Игра · ' + room['host_name'],
+        capacity=opts.capacity, owner=owner, uploader=owner, accounts={owner:account}, voice=opts.voice,
+        salt=salt, key=key,
+        pack=pack, timers=timers, seen={owner:time.time()}, left=[])
+
+
+def summary(code, room):
+    si = room['si']
+    g = room.get('party')
+    names = {room['host']:room['host_name'], **{t:p['name'] for t,p in room['players'].items()}}
+    return dict(code=code, title=si['title'], capacity=si['capacity'], locked=bool(si['key']),
+                host=room['host_name'], started=bool(g), count=len(room['players']),
+                names=[n for t,n in names.items() if online(si,t)],
+                pack=((g or si).get('pack') or {}).get('name','Разминка'))
+
+
+def online(si, token):
+    return time.time()-si['seen'].get(token,0)<25
+
+
+def swap(room, target):
+    old = room['host']
+    player = room['players'].pop(target)
+    room['players'][old] = dict(name=room['host_name'], avatar=room.get('host_avatar'),
+        camera_id=room.get('host_camera_id') or secrets.token_hex(12),
+        camera_on=room.get('host_camera_on', False), client_id=room.get('host_client'),
+        seen=time.monotonic() if online(room['si'],old) else -100)
+    room.update(host=target, host_name=player['name'], host_client=player.get('client_id'),
+        host_avatar=player.get('avatar'), host_camera_id=player.get('camera_id') or secrets.token_hex(12),
+        host_camera_on=player.get('camera_on',False))
+
+
+def refresh(room):
+    si = room['si']
+    host = room['host']
+    if si['owner'] != host and online(si,si['owner']):
+        swap(room,si['owner'])
+    elif not online(si,host):
+        other = next((t for t in room['players'] if online(si,t)),None)
+        if other:
+            swap(room,other)
+    g = room.get('party')
+    if not g or g['phase']=='finished':
+        return
+    if not online(si,g['presenter']):
+        if not g.get('paused'):
+            g.update(paused=time.time(), waiting=True)
+    elif g.pop('waiting',False) and g.get('paused'):
+        delay = time.time()-g['paused']
+        for k in ('deadline','round_end','draw_at'):
+            if g.get(k):
+                g[k] += delay
+        for t in g.get('stuns',{}):
+            g['stuns'][t] += delay
+        g['paused'] = None
+
+
+def enter(room, body, account, candidate):
+    si = room['si']
+    for t, uid in si['accounts'].items():
+        if (uid is not None and uid == account) or (uid is None and t == body.resume):
+            if t in si['left']:
+                si['left'].remove(t)
+            si['seen'][t] = time.time()
+            if t in room['players']:
+                room['players'][t]['seen'] = time.monotonic()
+            refresh(room)
+            room['updated'] = time.monotonic()
+            return dict(code=body.code.upper(), token=t, host=t==room['host'],
+                        name=room['host_name'] if t==room['host'] else room['players'][t]['name'])
+    if si['key'] and not secrets.compare_digest(si['key'],candidate):
+        raise HTTPException(403,'Неверный пароль комнаты')
+    if room.get('party') or len(room['players'])>=si['capacity']:
+        raise HTTPException(409,'Доступен только возврат на своё место')
+

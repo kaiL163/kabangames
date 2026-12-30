@@ -51,7 +51,7 @@ function Media({game,room,item,type,api}){
   },[game.instance,game.board,game.cell,item,game.mediaOwner,room.token])
   if(!url||error)return <p>{error||'Загружаем медиа…'}</p>
   const props={src:url,onError:()=>setError('Браузер не смог открыть файл')}
-  return type==='image'?<img {...props} alt="Иллюстрация к вопросу"/>:type==='audio'?<audio {...props} controls/>:<video {...props} controls playsInline/>
+  return type==='image'?<img {...props} style={game.timers.progressive&&game.reading?{animation:"si-uncover "+game.timers.partial+"s linear both"}:undefined} alt="Иллюстрация к вопросу"/>:type==='audio'?<audio {...props} controls/>:<video {...props} controls playsInline/>
 }
 
 export default function SiGame(props){
@@ -60,7 +60,7 @@ export default function SiGame(props){
   return <Table {...props}/>
 }
 
-function Table({game:g,room,act,back,rules,busy,error,api,managePlayer}){
+function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
   const camera=React.useContext(CameraContext)
   const [theme,setTheme]=useState(()=>{try{return localStorage.getItem('si-theme')||'classic'}catch{return 'classic'}})
   const [tab,open]=useState('')
@@ -105,15 +105,16 @@ function Table({game:g,room,act,back,rules,busy,error,api,managePlayer}){
     </button>
   </>):phase==='judge'&&host?(g.written&&!g.reply?<strong>Ждём ответ игрока</strong>:verdict()):phase==='result'&&host?<button disabled={busy} onClick={()=>act('next',{})}>Дальше</button>:
     ['board','result','judge'].includes(phase)&&me?complaints:null
-  const exit=()=>{if(!g.isOwner||phase==='finished'||confirm('Остановить игру для всех?'))back()}
+  const exit=leave||(()=>{if(!g.isOwner||phase==='finished'||confirm('Остановить игру для всех?'))back()})
   return <main className="si" data-si-theme={theme}>
     <aside className="si-left">
       <nav>
-        <button onClick={exit} aria-label="В лобби" title="В лобби"><ArrowRightStartOnRectangleIcon/></button>
+        <button onClick={exit} aria-label={leave?"Выйти из комнаты":"В лобби"} title={leave?"Выйти из комнаты":"В лобби"}><ArrowRightStartOnRectangleIcon/></button>
         <strong>{g.ending?'Финал':(g.board+1)+' / '+g.boards}</strong>
         {document.fullscreenEnabled&&<button title="Полный экран" aria-label="Полный экран" onClick={()=>full?document.exitFullscreen():document.documentElement.requestFullscreen()}>{full?<ArrowsPointingInIcon/>:<ArrowsPointingOutIcon/>}</button>}
         <button className="si-hide" aria-label="Открыть чат" onClick={()=>open('chat')}><ChatBubbleOvalLeftIcon/></button>
       </nav>
+      {leave&&g.isOwner&&<button className="si-cam-live" onClick={()=>{if(confirm("Завершить игру для всех?"))back()}}>Завершить игру</button>}
       {camera?.enabled&&<button className="si-cam-live" onClick={()=>camera.setEnabled(false)}>Камера включена · выключить</button>}
       <div className="si-round">{g.ending?'Финал':'Раунд '+(g.board+1)}</div>
       <div className="si-host"><Portrait images={portraits.images} seat="host" edit={host?edit:null}/><strong>{g.hostName}</strong></div>

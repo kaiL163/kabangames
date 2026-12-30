@@ -33,7 +33,7 @@ export function useGameClock(g,me){
 
 export function TimeBar({g,clock}){
   if(g.reading||!g.durationMs)return null
-  const label=g.phase==='board'?'Выбор вопроса':g.phase==='write'?'Запись ответа':g.phase==='judge'?(g.deciding?'Решение ведущего':g.written?'Письменный ответ':'Устный ответ'):'Можно отвечать'
+  const label=({auction:'Ставка',bet:'Ставка',remove:'Удаление темы',cost:'Стоимость',give:'Передача',result:'Правильный ответ'})[g.phase]??(g.phase==='board'?'Выбор вопроса':g.phase==='write'?'Запись ответа':g.phase==='judge'?(g.deciding?'Решение ведущего':g.written?'Письменный ответ':'Устный ответ'):'Можно отвечать')
   const duration=g.durationMs
   const ms=clock.remaining
   const percent=Math.max(0,Math.min(100,100*ms/duration))
@@ -95,8 +95,15 @@ const fields=[
   ['choice','Выбор вопроса',times],
   ['think','Раздумье',[0,1,2,3,4,...times]],
   ['answer','Приём ответов',[3,4,...times]],
-  ['oral','Устный ответ',times.filter(n=>n<=30)],
-  ['verdict','Решение',times.filter(n=>n<=15)],
+  ['oral','Ответ после кнопки',times],
+  ['verdict','Решение',[...times,180,240,300]],
+  ['special','Спецвопрос',times],
+  ['write','Для всех',times],
+  ['interval','Интервал',[0,100,200,300,400,500,750,1000]],
+  ['give','Передача',times],
+  ['remove','Удаление темы',times],
+  ['bet','Ставка',times],
+  ['reveal','Показ ответа',[1,2,3,4,5,10,15,20]],
   ['penalty','Фальстарт',[1,2,3,4,5,6,7,8,9,10]]
 ]
 
@@ -121,7 +128,7 @@ export function TimingSettings({g,bindings,send,busy,theme,setTheme}){
     {fields.filter(([name])=>name in g.timers).map(([name,label,values])=><label key={name}>{label}
       <select aria-label={label} value={g.timers[name]} disabled={busy||!(g.isOwner||g.isPresenter)}
         onChange={e=>send('timer',name+':'+e.target.value)}>
-        {values.map(n=><option key={n} value={n}>{n} с</option>)}
+        {[...new Set([...values,g.timers[name]])].sort((a,b)=>a-b).map(n=><option key={n} value={n}>{n} {name==='interval'?'мс':'с'}</option>)}
       </select>
     </label>)}
     <label>Время из пака<input type="checkbox" checked={!!g.timers.respect_pack} disabled={busy||!(g.isOwner||g.isPresenter)}
