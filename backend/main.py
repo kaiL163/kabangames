@@ -209,6 +209,7 @@ class WritingAction(Credentials):
     value: str = Field(max_length=200)
 
 class SIQuestion(BaseModel):
+    think: float | None = Field(default=None, ge=0, le=3600)
     kind: Literal['simple','stake','stakeAll','secret','secretPublicPrice','secretNoQuestion','noRisk'] = 'simple'
     theme: str = Field(default='', max_length=160)
     prices: list[Annotated[int, Field(ge=0, le=1000000)]] = Field(default_factory=list, max_length=101)
@@ -434,8 +435,12 @@ async def state(body: Credentials, request: Request):
         state = room['state']
         if state is not None and not is_host:
             state = {k: v for k, v in state.items() if k not in ('host_prompt', 'host_answer')}
+        si_game = room.get('party') or {}
+        version = si_game.get('round')
         result = {'tabletop':tabletop.view(room,body.token), 'codenames': codenames.view(room, body.token), 'selected_game': room.get('selected_game'), 'is_host': is_host, 'my_camera': (room.setdefault('host_camera_id', secrets.token_hex(12)) if is_host else room['players'][body.token].setdefault('camera_id', secrets.token_hex(12))), 'host_camera_on': bool(room.get('host_camera_on')), 'host_camera': room.setdefault('host_camera_id', secrets.token_hex(12)), 'host_name': room['host_name'], 'host_avatar': room.get('host_avatar'), 'video': {'code': body.code.upper(), 'room': room['video_room'], 'password': room['video_password'], 'name': room['host_name'] if is_host else room['players'][body.token]['name']}, 'players': [{'id': p.setdefault('public_id', secrets.token_urlsafe(12)), 'camera_id': p.setdefault('camera_id', secrets.token_hex(12)), 'camera_on': bool(p.get('camera_on')), 'name': p['name'], 'avatar': p.get('avatar'), 'ready': room['ready'].get(token, False), 'connected': time.monotonic() - p['seen'] < 20} for token, p in room['players'].items()], 'connected_count': sum(time.monotonic() - p['seen'] < 20 for p in room['players'].values()), 'ready_count': sum(room['ready'].get(t, False) and time.monotonic() - p['seen'] < 20 for t, p in room['players'].items()), 'me_ready': True if is_host else room['ready'].get(body.token, False), 'reactions': room['reactions'][-20:], 'scores': merged_scores(room), 'state': state, 'detective': detective_view(room['detective']), 'quiz': quiz_game.view(room, body.token), 'writing': writing_game.view(room, body.token), 'party': party.view(room, body.token), 'active_game': room['selected_game'] if room.get('selected_game') in ('boss','domination') else 'codenames' if room.get('selected_game') == 'codenames' else 'detective' if room['detective'] is not None else (room['quiz']['id'] if room.get('quiz') else ('finish' if room.get('writing') else (room['party']['id'] if room.get('party') else (state['game_id'] if state else None))))}
         test = sandbox.active_room.get()
+        if test is None and si_game.get('id') == 'sigame' and version != si_game['round']:
+            mark_dirty()
         unsaved = None
         if (island := room.get('colonist')):
             request.state.colonist_moved = colonist.bot_step(island, paced=True)

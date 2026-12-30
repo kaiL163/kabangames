@@ -6,6 +6,30 @@ const folders = { image:'Images', audio:'Audio', voice:'Audio', video:'Video' }
 const elements = (node, tag) => Array.from(node.getElementsByTagNameNS('*', tag))
 const text = node => node?.textContent.trim() || ''
 
+// SIQ 4 uses seconds on atoms. SIQ 5 durations are HH:MM:SS.
+function seconds(value){
+  if(!value)return 0
+  const parts=value.trim().replace(',','.').split(':')
+  if(parts.length>3||parts.some(part=>!/^\d+(\.\d+)?$/.test(part)))return 0
+  return Math.min(3600,parts.reduce((sum,n)=>sum*60+Number(n),0))
+}
+
+export function questionTime(q,items,params){
+  const explicit=seconds(q.getAttribute('time'))||seconds(q.getAttribute('duration'))||
+    seconds(text(params.find(p=>['thinkTime','thinkingTime','time'].includes(p.getAttribute('name')))))
+  if(explicit)return explicit
+  let cursor=0,end=0
+  for(const item of items){
+    const type=item.getAttribute('type')
+    if(type==='marker')break
+    const length=seconds(item.getAttribute('duration'))||seconds(item.getAttribute('time'))||
+      (type==='pause'?seconds(text(item)):0)
+    end=Math.max(end,cursor+length)
+    if(!['false','0'].includes(item.getAttribute('waitForFinish')))cursor+=length
+  }
+  return end?Math.min(3600,end):null
+}
+
 export async function readPack(file) {
   const {ZipReader, BlobReader, TextWriter} = await import('@zip.js/zip.js')
   const reader = new ZipReader(new BlobReader(file), {useWebWorkers:false})
@@ -63,7 +87,7 @@ export async function readPack(file) {
         const answer=kind==='secretNoQuestion'?'Бонус без вопроса':right && elements(right,'answer').map(text).filter(Boolean).join(' / ')
         if(missing || (!question&&!media.length&&kind!=='secretNoQuestion') || !answer){skipped++;continue}
         const price=Math.min(1000000,Math.max(0,parseInt(q.getAttribute('price'),10)||0))
-        const data={kind,theme:themeName,prices,exclude,topic,question:question.slice(0,4000),price,answer:answer.slice(0,2000),media}
+        const data={think:questionTime(q,items,params),kind,theme:themeName,prices,exclude,topic,question:question.slice(0,4000),price,answer:answer.slice(0,2000),media}
         local.forEach((entry,i)=>assets.set((final?'final'+payload.finals.length:payload.boards.length+'-'+board.length)+'-'+i,entry))
         if(final) payload.finals.push(data)
         else board.push(data)

@@ -1,0 +1,123 @@
+import React,{useEffect,useMemo,useState} from 'react'
+
+const defaults={buzz:'Space',pass:'KeyP'}
+const keyStore='kaban-sigame-keys'
+const names={Space:'Пробел',Enter:'Enter',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→'}
+const allowed=/^(Space|Enter|Key[A-Z]|Digit[0-9]|Numpad[0-9]|Arrow(Up|Down|Left|Right))$/
+export const keyName=code=>names[code]||code.replace(/^(Key|Digit)/,'')
+
+function readKeys(){
+  try{
+    const keys=JSON.parse(localStorage.getItem(keyStore))
+    if(keys&&allowed.test(keys.buzz)&&allowed.test(keys.pass)&&keys.buzz!==keys.pass)return keys
+  }catch{}
+  return defaults
+}
+
+// Interpolate between server snapshots. Never use the device wall clock.
+export function useGameClock(g,me){
+  const received=useMemo(()=>performance.now(),[g])
+  const [tick,setTick]=useState(0)
+  const running=!g.paused&&(g.remainingMs>0||g.scores.some(p=>p.stunMs>0))
+  useEffect(()=>{
+    if(!running)return
+    const id=setInterval(()=>setTick(performance.now()),60)
+    return ()=>clearInterval(id)
+  },[running])
+  const elapsed=g.paused?0:Math.max(0,tick-received)
+  const remaining=Math.max(0,g.remainingMs-elapsed)
+  const reading=Math.max(0,g.readingMs-elapsed)
+  const stun=p=>Math.max(0,(p?.stunMs||0)-elapsed)
+  return {remaining,reading,stun,mine:stun(me)}
+}
+
+export function TimeBar({g,clock}){
+  if(!g.durationMs)return null
+  const label=g.phase==='board'?'Выбор вопроса':g.phase==='write'?'Запись ответа':clock.reading?'Раздумье':'Можно отвечать'
+  const duration=clock.reading?g.readDurationMs:g.durationMs
+  const ms=clock.reading||clock.remaining
+  const percent=Math.max(0,Math.min(100,100*ms/duration))
+  return <div className={'si-timer '+(clock.reading?'think':g.phase)} role="progressbar"
+    aria-label={label} aria-valuenow={Math.ceil(percent)} aria-valuemin={0} aria-valuemax={100}>
+    <strong>{g.paused?'Пауза':label}</strong>
+    <div><i key={label} style={{transform:'scaleX('+(percent/100)+')'}}/></div>
+    <b>{Math.ceil(ms/1000)} с</b>
+  </div>
+}
+
+export function useBindings(g,clock,send,busy,tab){
+  const [keys,setKeys]=useState(readKeys)
+  const [capture,record]=useState(null)
+  const [warning,warn]=useState('')
+  const ready=g.eligibleBuzz&&!g.paused&&!busy&&!clock.mine&&clock.remaining>0
+  function press(action){
+    if(!ready||action==='pass'&&clock.reading)return
+    send(action,clock.reading?'early':'')
+  }
+  useEffect(()=>{
+    if(tab!=='settings'){record(null);warn('')}
+  },[tab])
+  useEffect(()=>{
+    function onKey(e){
+      if(e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return
+      if(e.target.closest?.('input,textarea,select,[contenteditable=true],[role=dialog],audio,video')||document.querySelector('[role=dialog],dialog[open]'))return
+      if(capture){
+        if(e.code==='Escape'||e.code==='Tab'){record(null);warn('');return}
+        e.preventDefault()
+        if(e.repeat)return
+        if(!allowed.test(e.code)){warn('Выбери букву, цифру, стрелку, Enter или пробел');return}
+        if(keys[capture==='buzz'?'pass':'buzz']===e.code){warn('Эта клавиша уже занята');return}
+        const next={...keys,[capture]:e.code}
+        setKeys(next)
+        try{localStorage.setItem(keyStore,JSON.stringify(next))}catch{}
+        warn('')
+        record(null)
+        return
+      }
+      if(g.phase!=='buzz'||!g.eligibleBuzz||g.paused||tab==='settings'||document.querySelector('.si-expanded .si-hide')?.offsetWidth)return
+      const action=e.code===keys.buzz?'buzz':e.code===keys.pass?'pass':null
+      if(!action){
+        if(e.target.closest?.('.si-bar button')&&['Space','Enter'].includes(e.code))e.preventDefault()
+        return
+      }
+      if(e.target.closest?.('button:focus-visible')&&['Space','Enter'].includes(e.code)&&!e.target.closest('.si-bar'))return
+      e.preventDefault()
+      if(!e.repeat)press(action)
+    }
+    window.addEventListener('keydown',onKey)
+    return ()=>window.removeEventListener('keydown',onKey)
+  })
+  return {keys,capture,record,warning,press,ready}
+}
+
+const times=[5,6,7,8,9,10,15,20,25,30,45,60,90,120]
+const fields=[
+  ['choice','Выбор вопроса',times],
+  ['think','Раздумье',[0,1,2,3,4,...times]],
+  ['answer','Приём ответов',[3,4,...times]],
+  ['penalty','Фальстарт',[1,2,3,4,5,6,7,8,9,10]]
+]
+
+export function TimingSettings({g,bindings,send,busy}){
+  const {keys,capture,record,warning}=bindings
+  return <section className="si-timing-settings">
+    <h3>Клавиши</h3>
+    {['buzz','pass'].map(action=><div key={action}>
+      {action==='buzz'?'Ответить':'Пас'}
+      <button aria-pressed={capture===action} onBlur={()=>record(null)} onClick={()=>record(capture===action?null:action)}>
+        {capture===action?'Нажми клавишу':keyName(keys[action])}
+      </button>
+    </div>)}
+    {capture&&<small>{warning||'Esc — отмена'}</small>}
+    <h3>Таймеры</h3>
+    {fields.map(([name,label,values])=><label key={name}>{label}
+      <select aria-label={label} value={g.timers[name]} disabled={busy||!(g.isOwner||g.isPresenter)}
+        onChange={e=>send('timer',name+':'+e.target.value)}>
+        {values.map(n=><option key={n} value={n}>{n} с</option>)}
+      </select>
+    </label>)}
+    <label>Время из пака<input type="checkbox" checked={!!g.timers.respect_pack} disabled={busy||!(g.isOwner||g.isPresenter)}
+      onChange={e=>send('timer','respect_pack:'+Number(e.target.checked))}/></label>
+    <small>Время из пака заменяет «Раздумье». Длительность чтения и приёма ответов меняется со следующего вопроса. Если время выбора истекло, вопрос выбирается случайно.</small>
+  </section>
+}

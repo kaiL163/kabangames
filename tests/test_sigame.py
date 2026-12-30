@@ -1,12 +1,13 @@
 import json
 import unittest
+from unittest.mock import patch
 from backend import party
 
 
 class SiGameTests(unittest.TestCase):
-    def begin(self, kind='simple'):
+    def begin(self, kind='simple', think=0):
         self.room = dict(host='host', host_name='Host', players={'a':dict(name='Анна'), 'b':dict(name='Борис')})
-        q = dict(topic='Тема', question='Задание', answer='Ответ', price=100, media=[],
+        q = dict(think=think, topic='Тема', question='Задание', answer='Ответ', price=100, media=[],
                  theme='Секрет', kind=kind, exclude=True, prices=[100, 300])
         party.start(self.room, 'sigame', pack=dict(name='Пак', boards=[[q]], finals=[q,q]))
         self.g = self.room['party']
@@ -16,6 +17,70 @@ class SiGameTests(unittest.TestCase):
     def do(self, token, action, value=''):
         party.action(self.room, token, action, value)
         json.dumps(self.room)
+
+    @patch('backend.sigame.time.time')
+    def test_reading_and_independent_false_starts(self, clock):
+        clock.return_value=100
+        self.begin(think=5.5)
+        view=party.view(self.room,'a')
+        self.assertEqual(view['readingMs'],5500)
+        self.assertFalse(view['canBuzz'])
+        clock.return_value=105
+        self.do('a','buzz')
+        clock.return_value=106
+        self.assertTrue(party.view(self.room,'b')['canBuzz'])
+        self.assertFalse(party.view(self.room,'a')['canBuzz'])
+        self.do('a','buzz')
+        self.assertEqual(self.g['phase'],'buzz')
+        self.assertEqual(self.g['tried'],[])
+        self.do('host','pause')
+        clock.return_value=126
+        self.assertEqual(party.view(self.room,'a')['scores'][0]['stunMs'],2000)
+        self.do('host','pause')
+        clock.return_value=128
+        self.do('a','buzz')
+        self.assertEqual(self.g['actor'],'a')
+
+    @patch('backend.sigame.time.time')
+    def test_choice_timeout_and_timer_settings(self, clock):
+        clock.return_value=100
+        self.begin(think=18)
+        party.start(self.room,'sigame',pack=self.g['pack'])
+        self.g=self.room['party']
+        self.assertEqual(party.view(self.room,'b')['remainingMs'],10000)
+        with self.assertRaises(ValueError):
+            self.do('a','timer','penalty:1')
+        with self.assertRaises(ValueError):
+            self.do('host','timer','penalty:999')
+        self.do('host','timer','choice:5')
+        self.do('host','timer','think:8')
+        self.do('host','timer','respect_pack:0')
+        self.do('host','timer','answer:15')
+        self.do('host','timer','penalty:2')
+        clock.return_value=105
+        self.assertEqual(party.view(self.room,'b')['readingMs'],8000)
+        self.assertEqual(self.g['used'],[0])
+        self.do('b','buzz')
+        self.assertEqual(self.g['stuns']['b'],107)
+        clock.return_value=113
+        self.assertEqual(party.view(self.room,'b')['remainingMs'],15000)
+        clock.return_value=128
+        self.assertEqual(party.view(self.room,'b')['phase'],'result')
+
+    @patch('backend.sigame.time.time')
+    def test_defaults_and_pause_reading(self, clock):
+        clock.return_value=100
+        self.begin(think=None)
+        self.assertEqual(party.view(self.room,'a')['readingMs'],7000)
+        clock.return_value=101
+        self.do('host','pause')
+        clock.return_value=161
+        self.do('host','pause')
+        self.assertEqual(party.view(self.room,'a')['readingMs'],6000)
+        clock.return_value=167
+        self.do('a','buzz')
+        self.do('host','no')
+        self.assertTrue(party.view(self.room,'b')['canBuzz'])
 
     def test_buzzer(self):
         self.begin()

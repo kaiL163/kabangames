@@ -155,7 +155,7 @@ def step_party(room, bots):
             if phase == 'board' and token == game['chooser']:
                 party.action(room, token, 'pick', str(next(i for i in range(len(game['pack']['boards'][game['board']])) if i not in game['used'])))
                 return 1
-            if phase == 'buzz' and token not in game['tried']:
+            if phase == 'buzz' and party.view(room, token)['canBuzz']:
                 party.action(room, token, 'buzz')
                 return 1
             if phase in ('give','auction','remove','cost'):

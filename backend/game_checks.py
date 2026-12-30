@@ -266,6 +266,9 @@ def simulate(mode, detective_check):
         party.start(room, mode)
         party.action(room, 'host', 'pick', '0')
         check('answer' not in party.view(room, 'bot1'), 'Виден ответ ведущего')
+        party.action(room, 'bot2', 'buzz')
+        check(room['party']['phase'] == 'buzz', 'Принят фальстарт')
+        room['party']['deadline'] -= room['party']['reading']
         party.action(room, 'bot1', 'buzz')
         party.action(room, 'host', 'yes')
         check(room['party']['scores']['bot1']['score'] == 100, 'Ошибка счёта')

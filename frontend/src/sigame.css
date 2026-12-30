@@ -192,3 +192,32 @@ body:has(.si) .reaction-dock,body:has(.si) .network-status.is-online{display:non
 .si .si-score-editor button[type=submit]{grid-column:1/-1;background:#356144;color:white}
 .si .si-manage button:disabled{opacity:.5}
 .si .si-people p button{display:block;margin:6px 0}
+.si-timer{display:flex;align-items:center;gap:1em;font-size:clamp(12px,1.2vw,20px);color:var(--ink);height:var(--bar);flex:none;font-variant-numeric:tabular-nums}
+.si-timer>div{flex:1;background:#d7d6bc;overflow:hidden;border-radius:20px;height:clamp(9px,1.7dvh,18px)}
+.si-timer i{display:block;height:100%;background:#235346;transform-origin:left;transition:transform 60ms linear}
+.si-timer.think i{background:#bd6b16}
+.si-timer.buzz i{background:#288553}
+.si-timer b{min-width:3em;text-align:right}
+.si-bar .hit.waiting{background:#776347;border-color:#776347}
+.si-bar .hit:not(.waiting):enabled{background:#187843;border-color:#187843}
+.si-bar kbd{font-weight:600;font-family:inherit;font-size:.68em;padding:.1em .45em;margin-left:.4em;border:1px solid currentColor;border-radius:.3em;vertical-align:middle}
+.si-stunned .si-photo{animation:si-penalty .65s ease-in-out infinite alternate}
+.si-stun-label{position:absolute;inset:auto 0 0;background:#9c3120;color:white;font-size:.88em;font-weight:800;line-height:1.6;border-radius:5px}
+.si-scores article.si-stunned{border-color:#b63621;box-shadow:inset 0 0 0 2px #b63621}
+.si:has(.si-pause) .si-stunned .si-photo{animation-play-state:paused}
+@keyframes si-penalty{from{opacity:1}to{opacity:.22}}
+@media(prefers-reduced-motion:reduce){.si-stunned .si-photo{animation:none;opacity:.5}}
+.si-timing-settings{display:grid;gap:6px;border-bottom:1px solid #bcc5ad;padding:0 0 14px;margin-bottom:12px}
+.si-timing-settings h3{margin:.5em 0 .25em}
+.si-timing-settings>label,.si-timing-settings>div{display:flex;align-items:center;justify-content:space-between;gap:4px;text-align:left;font-size:.93em}
+.si-timing-settings select,.si .si-timing-settings button{border:1px solid #2b5043;background:#fff9eb;color:#18392f;padding:.35em;border-radius:6px;font:inherit;min-width:4em;margin:0}
+.si .si-timing-settings button[aria-pressed=true]{background:#e8c67f}
+.si-timing-settings input[type=checkbox]{flex:none;width:18px;height:18px;accent-color:var(--ink)}
+.si-timing-settings small{text-align:left;line-height:1.35}
+@media(min-width:741px) and (orientation:landscape){
+ .si-timer{position:absolute;inset:0 0 auto}
+}
+@media(max-width:740px),(orientation:portrait){
+ .si-timer{height:28px;padding:0 5px}
+ .si-bar kbd{display:none}
+}

@@ -1,3 +1,4 @@
+import {TimingSettings} from './SiTiming.jsx'
 import React,{useEffect,useRef,useState} from 'react'
 import {ChatBubbleOvalLeftIcon,UserGroupIcon,InformationCircleIcon,Cog6ToothIcon,PaperAirplaneIcon,PauseIcon,PlayIcon,CameraIcon,XMarkIcon} from '@heroicons/react/24/solid'
 import CameraStrip from './CameraStrip.jsx'
@@ -114,7 +115,7 @@ function People({g,images,busy,send,managePlayer}){
   </div>
 }
 
-export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,managePlayer}){
+export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,managePlayer,bindings}){
   const {profile,images,save,saving,error}=portraits
   const list=useRef(null)
   const [draft,setDraft]=useState('')
@@ -140,6 +141,7 @@ export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,manag
     {tab==='players'&&<People {...{g,images,busy,send,managePlayer}}/>}
     <div className="si-log si-settings" hidden={tab!=='settings'}>
       <CameraStrip/>
+      <TimingSettings {...{g,bindings,send,busy}}/>
       {mine!=null&&<>
         <h3>Аватарка SiGame</h3>
         <Portrait images={images} seat={mine}/>
