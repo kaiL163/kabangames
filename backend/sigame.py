@@ -92,13 +92,13 @@ def advance(g, phase, seconds=None):
 
 def update(room):
     g = room['party']
-    if g['deadline'] and time.time() >= g['deadline']:
+    if not g.get('paused') and g['deadline'] and time.time() >= g['deadline']:
         advance(g, 'result' if g['phase'] == 'buzz' else 'review')
 
 
 def next_round(room):
     g = room['party']
-    if g['phase'] != 'result':
+    if g.get('paused') or g['phase'] != 'result':
         raise ValueError('Вопрос ещё не завершён')
     g.update(bets={}, answers={}, verdicts={})
     if len(g['used']) == len(g['pack']['boards'][g['board']]):
@@ -199,6 +199,23 @@ def action(room, token, kind, value):
     phase = g['phase']
     scores = g['scores']
     player = token in scores and not host
+    if kind == 'chat' and (player or host) and value.strip():
+        author = room['host_name'] if host else scores[token]['name']
+        g.setdefault('chat', []).append(dict(name=author, text=value.strip()[:240], host=host))
+        g['chat'] = g['chat'][-30:]
+        return
+    if host and kind == 'pause' and phase != 'finished':
+        now = time.time()
+        if g.get('paused'):
+            if g['deadline']:
+                g['deadline'] += now - g['paused']
+            g['paused'] = None
+        else:
+            g['paused'] = now
+        g['round'] += 1
+        return
+    if g.get('paused'):
+        raise ValueError('Игра на паузе')
     target = list(scores)[int(value)] if value in map(str, range(len(scores))) else None
     if phase == 'board' and kind == 'pick' and (host or token == g['chooser']):
         board = g['pack']['boards'][g['board']]
@@ -216,6 +233,10 @@ def action(room, token, kind, value):
         g['finals'].remove(int(value))
         g['order'].append(g['order'].pop(0))
         advance(g, 'bet' if len(g['finals']) == 1 else 'remove')
+    elif phase == 'buzz' and player and kind == 'pass' and token not in g['tried']:
+        g['tried'].append(token)
+        if not set(room['players']).intersection(scores).difference(g['tried']):
+            advance(g, 'result')
     elif phase == 'buzz' and player and kind == 'buzz' and token not in g['tried']:
         g['actor'] = token
         g['tried'].append(token)
@@ -274,9 +295,12 @@ def view(room, token):
     data = {k: g[k] for k in ('instance','round','phase','used','board','ending')}
     pack = g['pack']
     data.update(pack=pack['name'], boards=len(pack['boards']), hasFinal=bool(pack['finals']))
+    data.update(hostName=room['host_name'], portraitVersion=g.get('portrait_version', 0),
+                paused=bool(g.get('paused')), chat=g.get('chat', []), actorIndex=next(
+                    (i for i,t in enumerate(g['scores']) if t==g.get('actor')), None))
     data.update(game_id='sigame', title='Битва умов', scores=sorted(rows, key=lambda r: -r['score']),
                 chooser=g['eligible'][g['chooser']], canPick=host or token == g['chooser'],
-                remaining=math.ceil(max(0, (g['deadline'] or 0) - time.time())))
+                remaining=math.ceil(max(0, (g['deadline'] or 0) - (g.get('paused') or time.time()))))
     if phase == 'board':
         data['cells'] = [dict(topic=c['topic'], price=c['price']) for c in pack['boards'][g['board']]]
     if phase in ('auction','remove'):

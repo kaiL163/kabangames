@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS account_sessions (
 );
 CREATE INDEX IF NOT EXISTS account_sessions_expiry ON account_sessions(expires_at);
 ALTER TABLE accounts ALTER COLUMN password_hash DROP NOT NULL;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS sigame_avatar text;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS admin_role text
     CHECK (admin_role IN ('owner', 'tester'));
 CREATE TABLE IF NOT EXISTS account_identities (

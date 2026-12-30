@@ -1,6 +1,22 @@
+import {GlobeAltIcon,MusicalNoteIcon,FilmIcon,TrophyIcon,BookOpenIcon,CalculatorIcon,BeakerIcon,StarIcon,SunIcon,MapIcon,CakeIcon,LanguageIcon,PuzzlePieceIcon,AcademicCapIcon,FireIcon} from '@heroicons/react/24/solid'
+import {ArrowRightStartOnRectangleIcon,ChatBubbleOvalLeftIcon,ArrowsPointingOutIcon,ArrowsPointingInIcon} from '@heroicons/react/24/solid'
+import {CameraContext} from './CameraStrip.jsx'
+import {Portrait,Sidebar,usePortraits} from './SiPanel.jsx'
 import React,{useEffect,useState} from 'react'
 import {readPack,loadMedia} from './siq'
 import './sigame.css'
+
+const symbols=[
+  [/космос|звезд|space/i,StarIcon],[/музык|music|ost/i,MusicalNoteIcon],[/фильм|кино|film/i,FilmIcon],
+  [/спорт|sport/i,TrophyIcon],[/игр|game/i,PuzzlePieceIcon],[/числ|матем/i,CalculatorIcon],
+  [/карт|страны|город/i,MapIcon],[/геогр|мир/i,GlobeAltIcon],[/слов|язык/i,LanguageIcon],
+  [/кухн|стол|еда/i,CakeIcon],[/наук|хими/i,BeakerIcon],[/литер|книг/i,BookOpenIcon],
+  [/ужас|horror/i,FireIcon]
+]
+function Topic({topic,index}){
+  const Icon=symbols.find(([pattern])=>pattern.test(topic))?.[1]||[AcademicCapIcon,BookOpenIcon,SunIcon,StarIcon,BeakerIcon][index%5]
+  return <strong><Icon aria-hidden="true"/><span>{topic}</span></strong>
+}
 
 export function PackPicker({pack,setPack}){
   async function pick(e){
@@ -37,8 +53,23 @@ function Media({game,room,item,type,api}){
   return type==='image'?<img {...props} alt="Иллюстрация к вопросу"/>:type==='audio'?<audio {...props} controls/>:<video {...props} controls playsInline/>
 }
 
-export default function SiGame({game:g,room,act,back,rules,busy,error,api}){
+export default function SiGame(props){
+  const {game:g,back}=props
   if(g?.game_id!=='sigame')return <div className="game-wait">Подключаемся к табло… <button onClick={back}>В лобби</button></div>
+  return <Table {...props}/>
+}
+
+function Table({game:g,room,act,back,rules,busy,error,api}){
+  const camera=React.useContext(CameraContext)
+  const [tab,open]=useState('')
+  const [full,setFull]=useState(false)
+  const portraits=usePortraits(g,room,api)
+  const edit=()=>open('settings')
+  useEffect(()=>{
+    const update=()=>setFull(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange',update)
+    return ()=>document.removeEventListener('fullscreenchange',update)
+  },[])
   const {phase,scores}=g, host=room.host, me=scores.find(p=>p.me)
   const send=(action,value='')=>act('action',{action,value:String(value),round:g.round,instance:g.instance})
   const next=g.board+1<g.boards?'Следующий раунд':g.hasFinal?'К финалу':'Завершить игру'
@@ -51,19 +82,47 @@ export default function SiGame({game:g,room,act,back,rules,busy,error,api}){
     <button disabled={busy} onClick={()=>send('yes',index)}>Верно</button>
     <button className="miss" disabled={busy} onClick={()=>send('no',index)}>Ошибка</button>
   </div>
+  const hint={
+    board:g.canPick&&!host?'Ты выбираешь следующий вопрос':g.chooser+', выбери следующий вопрос',
+    buzz:host?'Ждём нажатия кнопки':g.canBuzz?'Можно отвечать':'Ждём других игроков',
+    judge:'Отвечает '+g.actor, result:'Правильный ответ', give:g.chooser+' передаёт вопрос',
+    auction:'Ставка игрока '+g.turn, cost:g.actor+' выбирает цену',remove:g.turn+' вычёркивает тему',
+    bet:'Сделайте ставки', write:'Запишите ответ',review:'Проверяем ответы',finished:'Игра завершена'
+  }[phase]
+  const seats=[...scores].sort((a,b)=>a.index-b.index)
+  const appeal=async text=>{if(await send('chat',text))open('chat')}
+  const complaints=<div className="si-actions">
+    {['Я прав!','Я против!','Пожаловаться'].map(label=><button key={label} disabled={busy} title="Отправить ведущему в чат" onClick={()=>appeal(label+' · '+(g.topic||'Табло'))}>{label}</button>)}
+  </div>
+  const controls=phase==='buzz'?(host?<button disabled={busy} onClick={()=>send('skip')}>Открыть ответ</button>:me&&<>
+    <button className="pass" disabled={busy||!g.canBuzz} onClick={()=>send('pass')}>Пас</button>
+    <button className="hit" disabled={busy||!g.canBuzz} onClick={()=>send('buzz')}>Ответить</button>
+  </>):phase==='judge'&&host?verdict():phase==='result'&&host?<button disabled={busy} onClick={()=>act('next',{})}>Дальше</button>:
+    ['board','result','judge'].includes(phase)&&me?complaints:null
+  const exit=()=>{if(!host||phase==='finished'||confirm('Остановить игру для всех?'))back()}
   return <main className="si">
-    <nav><strong>БИТВА УМОВ <span> / {room.code}</span></strong><button onClick={rules}>Правила</button><button onClick={()=>{if(!host||phase==='finished'||confirm('Остановить игру для всех?'))back()}}>В лобби</button></nav>
+    <aside className="si-left">
+      <nav>
+        <button onClick={exit} aria-label="В лобби" title="В лобби"><ArrowRightStartOnRectangleIcon/></button>
+        <strong>{g.ending?'Финал':(g.board+1)+' / '+g.boards}</strong>
+        {document.fullscreenEnabled&&<button title="Полный экран" aria-label="Полный экран" onClick={()=>full?document.exitFullscreen():document.documentElement.requestFullscreen()}>{full?<ArrowsPointingInIcon/>:<ArrowsPointingOutIcon/>}</button>}
+        <button className="si-hide" aria-label="Открыть чат" onClick={()=>open('chat')}><ChatBubbleOvalLeftIcon/></button>
+      </nav>
+      {camera?.enabled&&<button className="si-cam-live" onClick={()=>camera.setEnabled(false)}>Камера включена · выключить</button>}
+      <div className="si-round">{g.remaining>0?g.remaining+' с':g.ending?'Финал':'Раунд '+(g.board+1)}</div>
+      <div className="si-host"><Portrait images={portraits.images} seat="host" edit={host?edit:null}/><strong>{g.hostName}</strong></div>
+      <div className="si-hint" aria-live="polite">{g.paused?'Игра на паузе':!host&&!me?'Ты зритель':hint}</div>
+      <img className="si-professor" src="/images/si-professor.png" alt="Кабан-профессор"/>
+    </aside>
     <section className="si-stage">
-      <div className="si-line"><span>{g.pack}</span><b>{phase==='finished'?'Итоги':g.ending?'Финал':'Раунд '+(g.board+1)+' / '+g.boards}</b></div>
-      {phase==='board'?<>
-        <h2>{g.canPick&&!host?'Твой выбор':'Выбирает '+g.chooser}</h2>
-        <div className="si-grid">{[...groups].map(([topic,row])=><div className="si-row" key={topic}>
-          <strong>{topic}</strong>{row.map(({price,i})=><button key={i} aria-label={topic+' за '+price} disabled={busy||!g.canPick||g.used.includes(i)} onClick={()=>send('pick',i)}>{g.used.includes(i)?'·':price}</button>)}
-        </div>)}</div>
-        {host&&<div className="si-line"><small>Можешь выбрать за игрока</small><button onClick={()=>{if(confirm('Пропустить оставшиеся вопросы?'))send('final')}} disabled={busy}>{next} →</button></div>}
-      </>:<div className="si-question" aria-live="polite">
-        {!g.ending&&<h3>{{stake:'Аукцион',secret:'Кот в мешке',secretPublicPrice:'Кот с открытой ценой',secretNoQuestion:'Кот · подарок',noRisk:'Без риска · двойная цена',stakeAll:'Ставки всех игроков'}[g.kind]}</h3>}
-        {phase==='remove'&&<><h2>{g.turn} вычёркивает тему</h2><div className="si-actions">{g.themes.map(t=><button key={t.index} disabled={busy||!g.canMove} onClick={()=>send('remove',t.index)}>{t.name}</button>)}</div></>}
+      <div className="si-content" inert={g.paused?'':undefined}>
+      {phase==='board'?<div className="si-grid" style={{'--rows':groups.size,'--cols':Math.max(...Array.from(groups.values(),r=>r.length))}}>
+        {[...groups].map(([topic,row],index)=><div className="si-row" key={topic}>
+          <Topic topic={topic} index={index}/>{row.map(({price,i})=><button key={i} aria-label={topic+' за '+price} disabled={busy||!g.canPick||g.used.includes(i)} onClick={()=>send('pick',i)}>{g.used.includes(i)?'':price}</button>)}
+        </div>)}
+      </div>:<div className={'si-question si-'+phase} aria-live="polite">
+        {!g.ending&&g.kind!=='simple'&&<h3>{{stake:'Аукцион',secret:'Кот в мешке',secretPublicPrice:'Кот с открытой ценой',secretNoQuestion:'Кот · подарок',noRisk:'Без риска · двойная цена',stakeAll:'Ставки всех игроков'}[g.kind]}</h3>}
+        {phase==='remove'&&<><div className="si-actions">{g.themes.map(t=><button key={t.index} disabled={busy||!g.canMove} onClick={()=>send('remove',t.index)}>{t.name}</button>)}</div></>}
         {g.topic&&<strong>{g.topic} {g.price!=null&&' · '+g.price} {g.remaining>0&&' / '+g.remaining+' с'}</strong>}
         {phase==='give'&&<><h2>{g.chooser} передаёт вопрос</h2>
           {g.prices&&<p>Цена · {g.prices.join(' / ')}</p>}
@@ -82,9 +141,6 @@ export default function SiGame({game:g,room,act,back,rules,busy,error,api}){
         {g.question&&<h2>{g.question}</h2>}
         {g.media?.map((type,i)=><Media key={g.board+'-'+g.cell+'-'+i} game={g} room={room} api={api} type={type} item={i}/>)}
         {g.answer&&<p>{['buzz','judge'].includes(phase)?'Только ведущему':'Ответ'} · <b>{g.answer}</b></p>}
-        {phase==='buzz'&&(host?<button disabled={busy} onClick={()=>send('skip')}>Открыть ответ</button>:<button className="hit" disabled={busy||!g.canBuzz} onClick={()=>send('buzz')}>{g.canBuzz?'Отвечаю!':'Ждём других игроков'}</button>)}
-        {phase==='judge'&&<><h3>Отвечает {g.actor}</h3>{host&&verdict()}</>}
-        {phase==='result'&&(host?<button className="hit" disabled={busy} onClick={()=>act('next',{})}>Дальше →</button>:<p>Ведущий откроет следующий экран</p>)}
         {phase==='bet'&&<h2>Сделайте ставки</h2>}
         {['bet','write'].includes(phase)&&<>
           {host?<><p>Готовы {scores.filter(p=>phase==='bet'?p.betPlaced:p.sent).length} из {scores.length}</p>
@@ -97,13 +153,17 @@ export default function SiGame({game:g,room,act,back,rules,busy,error,api}){
         </>}
         {phase==='finished'&&<><h2>🏆 {scores.filter(p=>p.score===scores[0].score).map(p=>p.name).join(' · ')}</h2><button onClick={back}>В лобби</button></>}
       </div>}
+      </div>
+      {g.paused?<div className="si-pause">Пауза</div>:controls&&<div className="si-actions si-bar">{controls}</div>}
       {error&&<p role="alert">{error}</p>}
     </section>
-    {!host&&!me&&<p>Ты зритель до следующей партии</p>}
-    <section className="si-scores">{scores.map(p=><article key={p.index}>
-      <strong>{p.name}{p.me?' · ты':''}</strong><b>{p.score}</b>
-      {p.bet!=null&&<p>{p.answer||'Нет ответа'} · {p.verdict==='yes'?'+':p.verdict==='no'?'−':'ставка '}{p.bet}</p>}
-      {phase==='review'&&host&&!p.verdict&&(p.answer?verdict(p.index):<button disabled={busy} onClick={()=>send('no',p.index)}>Засчитать пропуск</button>)}
+    <section className="si-scores">{seats.map(p=><article key={p.index} className={(p.me?'mine ':'')+((phase==='board'?p.chooser:phase==='judge'&&g.actorIndex===p.index)?'active':'')}>
+      {p.bet==null?<Portrait images={portraits.images} seat={p.index} edit={p.me?edit:null}/>:<div className="si-submission">
+        <p>{p.answer||'Нет ответа'} · {p.verdict==='yes'?'+':p.verdict==='no'?'−':'ставка '}{p.bet}</p>
+        {phase==='review'&&host&&!p.verdict&&(p.answer?verdict(p.index):<button disabled={busy} onClick={()=>send('no',p.index)}>Засчитать пропуск</button>)}
+      </div>}
+      <strong title={p.name}>{p.name}</strong><b>{p.score}</b>
     </article>)}</section>
+    <Sidebar {...{g,room,portraits,me,send,busy,rules,tab,open,next}}/>
   </main>
 }

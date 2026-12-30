@@ -85,3 +85,44 @@ class SiGameTests(unittest.TestCase):
                 party.next_round(self.room)
                 self.do('b','remove','0')
         self.assertEqual(self.g['scores']['a']['score'],1000)
+
+    def test_pass_pause_chat(self):
+        self.begin()
+        self.do('a','pass')
+        self.assertFalse(party.view(self.room,'a')['canBuzz'])
+        self.do('host','pause')
+        with self.assertRaises(ValueError):
+            self.do('b','buzz')
+        self.do('a','chat','Стоп')
+        self.assertEqual(party.view(self.room,'b')['chat'][0]['text'],'Стоп')
+        self.do('host','pause')
+        self.do('b','pass')
+        self.assertEqual(self.g['phase'],'result')
+
+
+class PortraitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_account_portrait_survives_new_room_without_changing_site_avatar(self):
+        from unittest.mock import AsyncMock, patch
+        from httpx import ASGITransport, AsyncClient
+        from backend import main, accounts
+
+        db = AsyncMock()
+        async def profile(request):
+            request.state.account_id = 42
+            return {'avatar':'boss'}
+        async with AsyncClient(transport=ASGITransport(app=main.app),base_url='http://test') as client:
+            with patch.object(accounts,'current_profile',profile), patch.object(accounts,'database',return_value=db), patch.object(main,'rooms',{}):
+                for mode in ('save','join'):
+                    host=(await client.post('/api/create',json={'name':'H','game_id':'sigame'})).json()
+                    room=main.rooms[host['code']]
+                    room['players']['test']={'name':'P'}
+                    party.start(room,'sigame')
+                    body=dict(**host,instance=room['party']['instance'],mode=mode,avatar='hat' if mode=='save' else 'brand')
+                    response=await client.post('/api/party/portraits',json=body)
+                    self.assertEqual(response.status_code,200)
+                    self.assertEqual(response.json()['images']['host'],'hat')
+                    self.assertEqual(room['host_avatar'],'boss')
+                    self.assertNotIn('portraits',party.view(room,'test'))
+                    db.fetchval.return_value='hat'
+        db.execute.assert_awaited_once_with('UPDATE accounts SET sigame_avatar = $1 WHERE id = $2','hat',42)
+        db.fetchval.assert_awaited_once_with('SELECT sigame_avatar FROM accounts WHERE id = $1',42)

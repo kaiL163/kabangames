@@ -140,7 +140,7 @@ async def persist_rooms(request: Request, call_next):
     if request.url.path.startswith(('/api/account/', '/api/admin/')):
         response.headers['Cache-Control'] = 'private, no-store'
         return response
-    should_save = request.url.path not in ('/api/state', '/api/party/media') or getattr(request.state, 'colonist_moved', False) or getattr(request.state, 'monopoly_moved', False)
+    should_save = request.url.path not in ('/api/state', '/api/party/media', '/api/party/portraits') or getattr(request.state, 'colonist_moved', False) or getattr(request.state, 'monopoly_moved', False)
     if request.method == 'POST' and request.url.path.startswith('/api/') and should_save:
         mark_dirty()
     return response
@@ -875,6 +875,40 @@ async def writing_next(body: Credentials):
         try: writing_game.next_round(room)
         except ValueError as error: raise HTTPException(400, str(error))
         return writing_game.view(room, body.token)
+
+class SIPortraits(Credentials):
+    instance: str = Field(max_length=40)
+    mode: Literal['read', 'join', 'save'] = 'read'
+    avatar: str = Field(default='', max_length=32768, pattern=r'^(|brand|detective|domination|hat|bunker|monopoly|boss|codenames|data:image/jpeg;base64,/9j/[A-Za-z0-9+/]+={0,2})$')
+
+
+@app.post('/api/party/portraits')
+async def si_portraits(body: SIPortraits, request: Request):
+    accounts.require_same_origin(request)
+    room = get_room(body.code)
+    host = authenticate(room, body.token)
+    g = room.get('party')
+    if not g or g['id'] != 'sigame' or body.instance != g['instance']:
+        raise HTTPException(409, 'Партия сменилась')
+    if body.mode != 'read' and (host or body.token in g['scores']):
+        seat = 'host' if host else str(list(g['scores']).index(body.token))
+        avatar = body.avatar
+        if sandbox.active_room.get() is None and await accounts.current_profile(request):
+            db = accounts.database(request)
+            if body.mode == 'save':
+                await db.execute('UPDATE accounts SET sigame_avatar = $1 WHERE id = $2',
+                                 avatar, request.state.account_id)
+            else:
+                avatar = await db.fetchval('SELECT sigame_avatar FROM accounts WHERE id = $1',
+                                           request.state.account_id) or ''
+        portraits = g.setdefault('portraits', {})
+        if portraits.get(seat, '') != avatar:
+            portraits[seat] = avatar
+            g['portrait_version'] = g.get('portrait_version', 0) + 1
+            if sandbox.active_room.get() is None:
+                mark_dirty()
+    return {'version': g.get('portrait_version', 0), 'images': g.get('portraits', {})}
+
 
 # Keep only short-lived media chunks outside the persisted room state.
 si_media = {}

@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const DARK = ':where(:root[data-theme="dark"])'
-const SKIP_FILES = new Set(['boss.css']) // already a dark noir design in both themes
+const SKIP_FILES = new Set(['boss.css','sigame.css']) // already a dark noir design in both themes
 // .tt-hat is already dark; captions over illustrations must stay light on the picture;
 // coloured Codenames cards are the key itself and keep their colours.
 const SKIP_SELECTOR = /\.tt-hat\b|\.party-hero-art\b|\.cn-card\.is-(red|blue|green|assassin)\b/

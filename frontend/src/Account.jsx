@@ -3,7 +3,7 @@ import React, {createContext, useContext, useEffect, useState} from 'react'
 import {Link, Navigate, useNavigate, useSearchParams} from 'react-router-dom'
 import './account.css'
 
-const avatars = {
+export const avatars = {
   brand: ['Кабан Kaban Games', 'kaban-brand-v2.webp'],
   detective: ['Детектив', 'detective-boar.png'],
   domination: ['Стратег', 'domination-boar.webp'],
