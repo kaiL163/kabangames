@@ -25,7 +25,7 @@ export function useGameClock(g,me){
     return ()=>clearInterval(id)
   },[running])
   const elapsed=g.paused?0:Math.max(0,tick-received)
-  const remaining=Math.max(0,g.remainingMs-elapsed)
+  const remaining=Math.max(0,g.remainingMs-(g.drawing?0:elapsed))
   const reading=g.reading
   const stun=p=>Math.max(0,(p?.stunMs||0)-elapsed)
   return {remaining,reading,stun,mine:stun(me)}
@@ -94,7 +94,7 @@ const times=[5,6,7,8,9,10,15,20,25,30,45,60,90,120]
 const fields=[
   ['choice','Выбор вопроса',times],
   ['think','Раздумье',[0,1,2,3,4,...times]],
-  ['answer','Приём ответов',[3,4,...times]],
+  ['answer','Нажатие кнопки',[3,4,...times]],
   ['oral','Ответ после кнопки',times],
   ['verdict','Решение',[...times,180,240,300]],
   ['special','Спецвопрос',times],

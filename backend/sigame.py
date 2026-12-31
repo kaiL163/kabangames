@@ -63,11 +63,11 @@ FINALS = [
 ]
 
 
-DEFAULT_TIMERS = dict(choice=10, think=7, answer=30, oral=8, verdict=8, written=0, penalty=3, respect_pack=1)
+DEFAULT_TIMERS = dict(choice=10, think=7, answer=10, oral=25, verdict=30, written=0, penalty=3, respect_pack=1)
 TIMER_LIMITS = dict(choice=(5,120), think=(0,120), answer=(3,120), oral=(5,30), verdict=(5,15), written=(0,1), penalty=(1,10), respect_pack=(0,1))
 
 
-HALL_TIMERS = dict(DEFAULT_TIMERS, choice=30, remove=30, give=30, answer=5, interval=300,
+HALL_TIMERS = dict(DEFAULT_TIMERS, choice=30, remove=30, give=30, interval=300,
                    oral=25, special=25, write=45, bet=30, verdict=30, round=3600,
                    reveal=2, image=5, partial=3, managed=0, progressive=0, deduct=1)
 TIMER_LIMITS.update(oral=(5,120), verdict=(5,300), interval=(0,1000), special=(5,120),
@@ -275,6 +275,9 @@ def advance(g, phase, seconds=None, reading=0):
     g['phase'] = phase
     g.pop('draw_at',None)
     g.pop('buzzers',None)
+    if phase != 'judge':
+        g.pop('buzz_left',None)
+        g.pop('buzz_total',None)
     timers = g['timers']
     if 'round' in timers:
         key = {'auction':'bet','cost':'give','result':'reveal'}.get(phase,phase)
@@ -284,9 +287,7 @@ def advance(g, phase, seconds=None, reading=0):
         seconds = g['timers']['choice']
     if phase == 'judge':
         settings = g['timers']
-        seconds = settings['answer'] if settings['written'] else settings['oral']
-        if 'special' in settings:
-            seconds = settings['oral' if g['kind']=='simple' else 'special']
+        seconds = settings['oral'] if g['kind']=='simple' else settings.get('special',settings['oral'])
         g.update(written=bool(settings['written']), reply=None, deciding=False)
     g['duration'] = seconds or 0
     g['reading'] = reading
@@ -487,7 +488,12 @@ def judge(room, kind):
         g['chooser'] = actor
     if kind == 'no' and g['kind']=='simple' and (set(room['players']) | {room['host']}).intersection(scores).difference(g['tried']):
         g['actor'] = None
-        advance(g, 'buzz', g['timers']['answer'])
+        left = g.get('buzz_left',0)
+        total = g.get('buzz_total',g['timers']['answer'])
+        if left<=0:
+            return advance(g,'result')
+        advance(g,'buzz',left)
+        g['duration'] = total
     else:
         advance(g, 'result')
 
@@ -607,6 +613,10 @@ def apply_action(room, token, kind, value):
             return
         if token in g.get('buzzers',[]):
             return
+        if kind=='buzz' and not g.get('buzzers'):
+            # Freeze on the first valid press, before the simultaneous-press draw.
+            g['buzz_left'] = max(0,g['deadline']-now)
+            g['buzz_total'] = g['duration']
         if kind == 'buzz' and g['timers'].get('interval'):
             g.setdefault('buzzers',[]).append(token)
             g.setdefault('draw_at',min(g['deadline'],now+g['timers']['interval']/1000))
@@ -661,6 +671,8 @@ def view(room, token):
     reveal = phase == 'review' or (phase in ('finished','result') and bool(g['verdicts']))
     now = g.get('paused') or time.time()
     left = max(0, (g['deadline'] or 0) - now)
+    if phase=='buzz' and g.get('draw_at'):
+        left = g.get('buzz_left',left)
     reading = reading_left(g, now)
     rows = []
     for i, (t, score) in enumerate(g['scores'].items()):
@@ -698,6 +710,7 @@ def view(room, token):
                             for i,t in enumerate(si['seats'][1:]) if i in data['reserved'] and t in room['players']]
         for i,t in enumerate(g['scores']):
             rows[i].update(bot=t in si.get('bots',[]),position=g['positions'][i],offline=time.time()-si['seen'].get(t,0)>=25)
+    data['drawing'] = phase=='buzz' and bool(g.get('draw_at'))
     data['reading'] = bool(reading)
     if reading:
         data.update(remaining=0, remainingMs=0, durationMs=0, readingMs=0, readDurationMs=0)

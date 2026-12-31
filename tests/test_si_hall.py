@@ -255,7 +255,7 @@ class HallTests(unittest.TestCase):
         g = self.room['party']
         self.assertEqual(g['duration'],30)
         sigame.select(g,0)
-        self.assertEqual(g['duration'],5)
+        self.assertEqual(g['duration'],10)
         for p in (a,b):
             sigame.action(self.room,p['token'],'buzz','')
         self.assertEqual(len(g['buzzers']),2)

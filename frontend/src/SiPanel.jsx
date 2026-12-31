@@ -1,7 +1,7 @@
 import {TimingSettings} from './SiTiming.jsx'
 import React,{useEffect,useRef,useState} from 'react'
 import {ChatBubbleOvalLeftIcon,UserGroupIcon,InformationCircleIcon,Cog6ToothIcon,PaperAirplaneIcon,PauseIcon,PlayIcon,CameraIcon,XMarkIcon} from '@heroicons/react/24/solid'
-import CameraStrip from './CameraStrip.jsx'
+import CameraStrip,{CameraContext,CameraTile} from './CameraStrip.jsx'
 import {useAccount} from './Account.jsx'
 
 const guestKey='kaban-sigame-avatar'
@@ -10,6 +10,19 @@ const presets=['Профессор','Философ','Сыщик','Диплом�
 function Boar({id}){
   return <span className="si-boar" role="img" aria-label={presets[id]}
     style={{backgroundPosition:(id%3)*50+'% '+Math.floor(id/3)*100+'%'}}/>
+}
+
+export function SeatPortrait({name,offline,...props}){
+  const camera=React.useContext(CameraContext)
+  if(camera?.video&&!offline){
+    const player=camera.players.find(p=>p.name===name)
+    const owner=camera.hostName===name
+    const stream=owner?camera.hostCamera:player?.camera_id
+    const self=stream===camera.myCamera
+    const live=self?camera.enabled:owner?camera.hostCameraOn:player?.camera_on
+    if(stream&&live)return <div className="si-photo si-video"><CameraTile {...{stream,name,self}}/></div>
+  }
+  return <Portrait {...props}/>
 }
 
 export function Portrait({images,seat,edit}){
@@ -152,7 +165,7 @@ export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,manag
     </>}
     {tab==='players'&&<People {...{g,images,busy,send,managePlayer}}/>}
     <div className="si-log si-settings" hidden={tab!=='settings'}>
-      {g.phase!=='waiting'&&<CameraStrip/>}
+      <CameraStrip/>
       <TimingSettings {...{g,bindings,send,busy,theme,setTheme}}/>
       {mine!=null&&<>
         <h3>Аватарка SiGame</h3>

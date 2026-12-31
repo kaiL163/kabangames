@@ -2,7 +2,7 @@ import {TimeBar,useGameClock,useBindings,keyName} from './SiTiming.jsx'
 import {GlobeAltIcon,MusicalNoteIcon,FilmIcon,TrophyIcon,BookOpenIcon,CalculatorIcon,BeakerIcon,StarIcon,SunIcon,MapIcon,CakeIcon,LanguageIcon,PuzzlePieceIcon,AcademicCapIcon,FireIcon} from '@heroicons/react/24/solid'
 import {ArrowRightStartOnRectangleIcon,ChatBubbleOvalLeftIcon,ArrowsPointingOutIcon,ArrowsPointingInIcon} from '@heroicons/react/24/solid'
 import {CameraContext} from './CameraStrip.jsx'
-import {Portrait,Sidebar,usePortraits} from './SiPanel.jsx'
+import {SeatPortrait,Sidebar,usePortraits} from './SiPanel.jsx'
 import React,{useEffect,useState} from 'react'
 import {readPack,loadMedia} from './siq'
 import './sigame.css'
@@ -148,7 +148,7 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
       {leave&&g.isOwner&&<button className="si-cam-live" onClick={()=>{if(confirm("Завершить игру для всех?"))back()}}>Завершить игру</button>}
       {camera?.enabled&&<button className="si-cam-live" onClick={()=>camera.setEnabled(false)}>Камера включена · выключить</button>}
       <div className="si-round">{g.ending?'Финал':'Раунд '+(g.board+1)}</div>
-      <div className="si-host"><Portrait images={portraits.images} seat="host" edit={host?edit:null}/><strong>{g.hostName}{g.presenterSeconds?' · '+reservation(g.presenterSeconds):''}</strong></div>
+      <div className="si-host"><SeatPortrait name={g.hostName} offline={!!g.presenterSeconds} images={portraits.images} seat="host" edit={host?edit:null}/><strong>{g.hostName}{g.presenterSeconds?' · '+reservation(g.presenterSeconds):''}</strong></div>
       <div className="si-hint" aria-live="polite">{g.paused?'Игра на паузе':g.highlight!=null?'Вопрос за '+g.cells[g.highlight].price:!host&&!me?'Ты зритель':hint}</div>
       {host&&g.answer?<div className="si-private"><small>Правильный ответ</small><b>{g.answer}</b>
         {phase==='judge'&&g.reply&&<><small>{g.actor}</small><b>{g.reply}</b></>}
@@ -206,7 +206,7 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
       {error&&<p role="alert">{error}</p>}
     </section>
     <section className="si-scores">{seats.map((p,i)=>!p?<OpenSeat key={i} number={i+1} reserved={g.reserved?.[i]} seconds={g.reservedSeconds?.[i]}/>:<article key={i} data-offline={p.offline} className={(clock.stun(p)?'si-stunned ':'')+(p.me?'mine ':'')+((phase==='board'?p.chooser:phase==='judge'&&g.actorIndex===p.index)?'active':'')}>
-      {p.bet==null?<Portrait images={portraits.images} seat={p.index} edit={p.me?edit:null}/>:<div className="si-submission">
+      {p.bet==null?<SeatPortrait name={p.name} offline={p.offline} images={portraits.images} seat={p.index} edit={p.me?edit:null}/>:<div className="si-submission">
         <p>{p.answer||'Нет ответа'} · {p.verdict==='yes'?'+':p.verdict==='no'?'−':'ставка '}{p.bet}</p>
         {phase==='review'&&host&&!p.verdict&&(p.answer?verdict(p.index):<button disabled={busy} onClick={()=>send('no',p.index)}>Засчитать пропуск</button>)}
       </div>}

@@ -90,11 +90,11 @@ class SiGameTests(unittest.TestCase):
     def test_oral_timeout_and_verdict(self, clock):
         clock.return_value=100
         self.begin()
-        self.assertEqual(party.view(self.room,'a')['remainingMs'],30000)
+        self.assertEqual(party.view(self.room,'a')['remainingMs'],10000)
         self.do('a','buzz')
-        clock.return_value=108
+        clock.return_value=125
         self.assertTrue(party.view(self.room,'host')['deciding'])
-        clock.return_value=116
+        clock.return_value=155
         self.assertTrue(party.view(self.room,'b')['canBuzz'])
         self.assertEqual(self.g['scores']['a']['score'],-100)
         self.do('b','buzz')
@@ -107,13 +107,49 @@ class SiGameTests(unittest.TestCase):
         self.begin()
         self.do('host','timer','written:1')
         self.do('b','buzz')
-        self.assertEqual(party.view(self.room,'b')['remainingMs'],30000)
+        self.assertEqual(party.view(self.room,'b')['remainingMs'],25000)
         self.do('b','reply','Test')
         self.assertNotIn('reply',party.view(self.room,'a'))
         self.assertEqual(party.view(self.room,'host')['reply'],'Test')
-        clock.return_value=109
+        clock.return_value=131
         self.assertEqual(party.view(self.room,'a')['phase'],'buzz')
         self.assertEqual(self.g['scores']['b']['score'],-100)
+
+    @patch('backend.sigame.time.time')
+    def test_shared_buzz_clock(self,clock):
+        clock.return_value=100
+        self.begin(think=3)
+        self.do('host','timer','interval:300')
+        clock.return_value=107
+        self.do('a','buzz')
+        clock.return_value=107.2
+        self.assertEqual(party.view(self.room,'b')['remainingMs'],6000)
+        clock.return_value=108
+        self.assertEqual(party.view(self.room,'a')['remainingMs'],25000)
+        clock.return_value=115
+        self.do('host','no')
+        view=party.view(self.room,'b')
+        self.assertEqual((view['remainingMs'],view['durationMs']),(6000,10000))
+        clock.return_value=121
+        self.assertEqual(party.view(self.room,'b')['phase'],'result')
+
+    @patch('backend.sigame.time.time')
+    def test_shared_buzz_pause_and_written(self,clock):
+        clock.return_value=100
+        self.begin()
+        self.do('host','timer','written:1')
+        clock.return_value=109
+        self.do('a','buzz')
+        self.do('a','reply','test')
+        self.do('host','pause')
+        clock.return_value=200
+        self.do('host','pause')
+        self.do('host','no')
+        self.assertEqual(party.view(self.room,'b')['remainingMs'],1000)
+        self.do('b','buzz')
+        self.do('b','reply','test')
+        self.do('host','yes')
+        self.assertEqual(self.g['phase'],'result')
 
     def test_buzzer(self):
         self.begin()

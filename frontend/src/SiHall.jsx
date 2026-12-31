@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react'
 import {Link,useSearchParams} from 'react-router-dom'
 import {useAccount} from './Account.jsx'
 import {useBindings} from './SiTiming.jsx'
-import {Portrait,Sidebar,usePortraits} from './SiPanel.jsx'
+import {SeatPortrait,Sidebar,usePortraits} from './SiPanel.jsx'
 import {ArrowRightStartOnRectangleIcon,ChatBubbleOvalLeftIcon,UserGroupIcon,ArrowsPointingOutIcon} from '@heroicons/react/24/solid'
 import {PackPicker,OpenSeat,reservation} from './SiGame.jsx'
 import {AdjustmentsHorizontalIcon,ArrowLeftIcon,LockClosedIcon,CubeIcon} from '@heroicons/react/24/solid'
@@ -157,7 +157,7 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
       </nav>
       <div className="si-round">Ведущий</div>
       <div className="si-host" data-offline={!presenter.connected}>
-        <Portrait images={images} seat="host"/><strong>{presenter.name}{!presenter.connected?' · '+reservation(presenter.reservedSeconds):''}</strong>
+        <SeatPortrait name={presenter.name} offline={!presenter.connected} images={images} seat="host"/><strong>{presenter.name}{!presenter.connected?' · '+reservation(presenter.reservedSeconds):''}</strong>
       </div>
       <div className="si-hint">{!presenter.connected?'Ждём ведущего':!connected.length?'Ждём игроков':ready===connected.length?'Все готовы!':'Готовы '+ready+' из '+connected.length}</div>
       <img className="si-professor" src="/images/si-professor.png" alt=""/>
@@ -186,7 +186,7 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
     </section>
     <section className="si-scores">
       {players.map((p,i)=>p?<article key={i} data-offline={!p.connected} className={p.connected&&p.ready?'active':p.me?'mine':''}>
-        <Portrait images={images} seat={i}/>
+        <SeatPortrait name={p.name} offline={!p.connected} images={images} seat={i}/>
         {p.chooser&&<span className="si-turn">Первый ход</span>}
         <strong title={p.name}>{p.name}{p.me?' · вы':''}</strong>
         <b>{!p.connected?reservation(p.reservedSeconds):p.host?'Хост':p.ready?'Готов':'В комнате'}{p.score?' · '+p.score:''}</b>
