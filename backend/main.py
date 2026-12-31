@@ -299,7 +299,7 @@ def prune():
         if now - room['updated'] > ROOM_LIFETIME:
             del rooms[code]
         else:
-            room['ready'] = {key: value for key, value in room['ready'].items() if key in room['players']}
+            room['ready'] = {key: value for key, value in room['ready'].items() if key in room['players'] or (room.get('si') and key == room['host'])}
 
 def get_room(code):
     test = sandbox.active_room.get()
@@ -466,6 +466,7 @@ async def join(body: Join, request: Request):
         room['players'][token]['avatar'] = profile['avatar'] if profile else None
         if si := room.get('si'):
             si['accounts'][token] = account
+            si_rooms.seats(room)
             si['seen'][token] = time.time()
             si_rooms.refresh(room)
             return dict(code=body.code.upper(), token=token, host=token==room['host'],name=name)
@@ -495,6 +496,8 @@ async def state(body: Credentials, request: Request):
         if si := room.get('si'):
             result['si'] = dict(si_rooms.summary(body.code,room),voice=si['voice'],
                                 timers=si['timers'] if not si_game else {})
+            if not si_game:
+                result['si'].update(si_rooms.waiting(room,body.token))
         unsaved = None
         if (island := room.get('colonist')):
             request.state.colonist_moved = colonist.bot_step(island, paced=True)
@@ -734,7 +737,11 @@ async def manage_player(body: ManagePlayer):
                 return {'ok':True}
             if room.get('party') or target==si['owner']:
                 raise HTTPException(409,'Это место зарезервировано')
+            if si_rooms.seats(room)[0] == target:
+                si_rooms.move_presenter(room,room['host'])
             si['accounts'].pop(target,None)
+            si.get('portraits',{}).pop(target,None)
+            si['portrait_version'] = si.get('portrait_version',0)+1
             si['seen'].pop(target,None)
         if body.action == 'transfer':
             if (room.get('party') or {}).get('id') == 'sigame':
@@ -954,6 +961,31 @@ async def writing_next(body: Credentials):
         except ValueError as error: raise HTTPException(400, str(error))
         return writing_game.view(room, body.token)
 
+class SIWaitingAction(Credentials):
+    message: str = Field(default='',max_length=240)
+    seat: int | None = Field(default=None,ge=0,le=15)
+
+
+@app.post('/api/si/waiting')
+async def si_waiting(body: SIWaitingAction):
+    async with lock:
+        room = get_room(body.code)
+        host = authenticate(room,body.token)
+        si = room.get('si')
+        if not si or room.get('party'):
+            raise HTTPException(409,'Лобби недоступно')
+        if body.seat is not None:
+            slots = si_rooms.seats(room)
+            if not host or body.seat>=len(slots) or not si_rooms.online(si,slots[body.seat]):
+                raise HTTPException(403,'Выберите подключённого ведущего')
+            si_rooms.move_presenter(room,slots[body.seat])
+            si['portrait_version'] = si.get('portrait_version',0)+1
+        elif body.message.strip():
+            name = room['host_name'] if host else room['players'][body.token]['name']
+            si['chat'] = (si.get('chat',[])+[dict(name=name,text=body.message.strip())])[-30:]
+        return {'ok':True}
+
+
 class SIPortraits(Credentials):
     instance: str = Field(max_length=40)
     mode: Literal['read', 'join', 'save'] = 'read'
@@ -966,10 +998,14 @@ async def si_portraits(body: SIPortraits, request: Request):
     room = get_room(body.code)
     authenticate(room, body.token)
     g = room.get('party')
-    if not g or g['id'] != 'sigame' or body.instance != g['instance']:
+    waiting = not g and room.get('si') and body.instance=='waiting'
+    if waiting:
+        g = room['si']
+    elif not g or g['id'] != 'sigame' or body.instance != g['instance']:
         raise HTTPException(409, 'Партия сменилась')
-    party.sigame.ensure_roles(room)
-    if body.mode != 'read' and (body.token == g['presenter'] or body.token in g['scores']):
+    if not waiting:
+        party.sigame.ensure_roles(room)
+    if body.mode != 'read' and (waiting or body.token == g['presenter'] or body.token in g['scores']):
         avatar = body.avatar
         if sandbox.active_room.get() is None and await accounts.current_profile(request):
             db = accounts.database(request)
@@ -979,14 +1015,18 @@ async def si_portraits(body: SIPortraits, request: Request):
             else:
                 avatar = await db.fetchval('SELECT sigame_avatar FROM accounts WHERE id = $1',
                                            request.state.account_id) or ''
-        seat = 'host' if body.token == g['presenter'] else str(list(g['scores']).index(body.token))
+        seat = body.token if waiting else 'host' if body.token == g['presenter'] else str(list(g['scores']).index(body.token))
         portraits = g.setdefault('portraits', {})
         if portraits.get(seat, '') != avatar:
             portraits[seat] = avatar
             g['portrait_version'] = g.get('portrait_version', 0) + 1
             if sandbox.active_room.get() is None:
                 mark_dirty()
-    return {'version': g.get('portrait_version', 0), 'images': g.get('portraits', {})}
+    images = g.get('portraits', {})
+    if waiting:
+        images = {('host' if i==0 else str(i-1)):images.get(t,'')
+                  for i,t in enumerate(si_rooms.seats(room)) if t}
+    return {'version': g.get('portrait_version', 0), 'images': images}
 
 
 # Keep only short-lived media chunks outside the persisted room state.
@@ -1044,13 +1084,26 @@ async def party_start(body: PartyStart):
                                   if p.get('public_id')==body.presenter and si_rooms.online(si,t)),None)
                 if not presenter:
                     raise HTTPException(409,'Выберите подключённого ведущего')
+            else:
+                presenter = si_rooms.seats(room)[0]
+                if not si_rooms.online(si,presenter):
+                    raise HTTPException(409,'Назначьте ведущего из участников в комнате')
         require_ready(room)
         archive_scores(room)
         pack = body.pack.model_dump() if body.pack else room.get('si',{}).get('pack')
         try:
             party.start(room, body.game_id, body.rounds, pack)
-            if presenter:
-                party.sigame.change_presenter(room['party'],presenter)
+            if si:
+                g = room['party']
+                if presenter != room['host']:
+                    party.sigame.change_presenter(g,presenter)
+                si_rooms.move_presenter(room,presenter)
+                slots = si_rooms.seats(room)[1:]
+                g['positions'] = [slots.index(t) for t in g['scores']]
+                g['chat'] = si.get('chat',[]).copy()
+                images = si.get('portraits',{})
+                g['portraits'] = {str(i):images.get(t,'') for i,t in enumerate(g['scores'])}
+                g['portraits']['host'] = images.get(presenter,'')
             if si and si['pack'] and not body.pack:
                 room['party']['media_owner'] = si['uploader']
         except ValueError as error: raise HTTPException(400, str(error))

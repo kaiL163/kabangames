@@ -250,3 +250,25 @@ body:has(.si) .reaction-dock,body:has(.si) .network-status.is-online{display:non
 .si[data-si-theme=night] .si-settings button,.si[data-si-theme=night] .si-upload,.si[data-si-theme=night] .si-question button{background:#375575;color:white}
 @media(max-width:740px),(orientation:portrait){.si-heading{height:24px}.si-turn{font-size:9px}}
 .si[data-si-theme=night] input{color:#111d2c}.si[data-si-theme=night] input::placeholder{color:#385269}.si[data-si-theme=night] .si-timing-settings select,.si[data-si-theme=night] .si-timing-settings button{color:#f8f0db;background:#315270}
+.si .si-scores article.si-vacant{border-style:dashed;background:transparent;opacity:.62}
+.si-vacant span{flex:1;display:grid;place-items:center;font-size:clamp(20px,6dvh,60px);font-weight:800;opacity:.48;overflow:hidden}
+.si [data-offline=true] .si-photo{filter:grayscale(1);opacity:.48}
+.si .si-scores article:has(.si-submission){flex-basis:100px}
+.si-wait .sw-board{display:grid;text-align:center;padding:4%;place-items:center;color:#fff8df;background:radial-gradient(ellipse at center,#42776150,transparent 85%),var(--field);box-shadow:inset 0 0 0 6px var(--field),inset 0 0 0 7px #fff3cc55}
+.sw-board small{text-transform:uppercase;letter-spacing:.16em;font-weight:700}
+.si-wait .sw-board h1{font-family:inherit;font-weight:850;font-size:clamp(28px,min(5vw,9dvh),94px);line-height:1.08;letter-spacing:-.04em;margin:.27em 0;color:inherit}
+.si-wait .sw-board p{font-size:1.25em;color:inherit;margin:0 0 1.6em}
+.si-wait .sw-board button{padding:.75em 1.3em;background:#f8efd9;color:#18392f;font-weight:700;border:0}
+.sw-board a{display:block;color:inherit;margin-top:1em}
+.si-wait .si-actions select{width:45%;background:var(--paper);color:var(--ink);border:2px solid;border-radius:8px;font:inherit}
+.si-wait .si-actions button,.sw-members button{color:var(--paper);background:var(--ink)}
+.sw-members>div{display:grid;gap:6px;padding:.65em 0;border-bottom:1px solid}
+.sw-alert{background:#97263d;color:white;padding:.5em;border-radius:6px}
+.si-wait .si-side form input{flex:1;color:var(--ink);background:var(--paper);border:none}
+.si-wait .si-side nav button{font-weight:700}
+.si-wait[data-si-theme=night] .si-log[role=log] p{background:#213448}
+@media(max-width:740px),(orientation:portrait){
+ .si-wait .si-left nav strong{font-size:10px}
+ .si .si-scores article:has(.si-submission){flex-basis:82px}
+ .si-wait .si-scores{font-size:11px}
+}

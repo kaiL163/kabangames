@@ -568,6 +568,13 @@ def view(room, token):
                 remaining=math.ceil(left), remainingMs=math.ceil(left*1000),
                 durationMs=round(g.get('duration',left)*1000), readingMs=math.ceil(reading*1000),
                 readDurationMs=round(g.get('reading',0)*1000), timers=g['timers'].copy())
+    if 'positions' in g:
+        si = room['si']
+        data['seatCount'] = si['capacity']
+        data['reserved'] = {i: (room['host_name'] if t==room['host'] else room['players'][t]['name'])
+                            for i,t in enumerate(si['seats'][1:]) if t and i not in g['positions']}
+        for i,t in enumerate(g['scores']):
+            rows[i].update(position=g['positions'][i],offline=time.time()-si['seen'].get(t,0)>=25)
     data['reading'] = bool(reading)
     if reading:
         data.update(remaining=0, remainingMs=0, durationMs=0, readingMs=0, readDurationMs=0)

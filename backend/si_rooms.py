@@ -26,6 +26,43 @@ def setup(room, opts, account, pack, timers, salt, key):
         pack=pack, timers=timers, seen={owner:time.time()}, left=[])
 
 
+def seats(room):
+    # Slot zero is the presenter. Administrative host changes never move a seat.
+    si = room['si']
+    members = {room['host'], *room['players']}
+    if 'seats' not in si:
+        si['seats'] = [si['owner']] + [None]*si['capacity']
+    slots = si['seats']
+    for i,t in enumerate(slots):
+        if t not in members:
+            slots[i] = None
+    for t in si['accounts']:
+        if t in members and t not in slots:
+            slots[slots.index(None)] = t
+    return slots
+
+
+def waiting(room, token):
+    si = room['si']
+    result = []
+    for t in seats(room):
+        if not t:
+            result.append(None)
+            continue
+        host = t == room['host']
+        p = room['players'].get(t,{})
+        result.append(dict(name=room['host_name'] if host else p['name'],
+                           id=p.get('public_id'), host=host, me=t==token,
+                           connected=online(si,t), ready=host or bool(room['ready'].get(t))))
+    return dict(seats=result, chat=si.get('chat',[]), portraitVersion=si.get('portrait_version',0))
+
+
+def move_presenter(room, target):
+    slots = seats(room)
+    i = slots.index(target)
+    slots[0],slots[i] = target,slots[0]
+
+
 def summary(code, room):
     si = room['si']
     g = room.get('party')
@@ -64,6 +101,14 @@ def refresh(room):
     g = room.get('party')
     if not g or g['phase']=='finished':
         return
+    if 'positions' in g and g['phase']=='board':
+        for pos,t in enumerate(seats(room)[1:]):
+            if t and pos not in g['positions'] and online(si,t):
+                name = room['host_name'] if t==room['host'] else room['players'][t]['name']
+                g['positions'].append(pos)
+                g['scores'][t] = dict(name=name,score=0)
+                g['eligible'][t] = name
+                g['round'] += 1
     if not online(si,g['presenter']):
         if not g.get('paused'):
             g.update(paused=time.time(), waiting=True)

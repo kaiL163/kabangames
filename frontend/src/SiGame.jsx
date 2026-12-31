@@ -19,6 +19,12 @@ function Topic({topic,index}){
   return <strong><Icon aria-hidden="true"/><span>{topic}</span></strong>
 }
 
+export function OpenSeat({number,reserved}){
+  return <article className="si-vacant">
+    <span>{number}</span><strong>{reserved||'Свободно'}</strong><b>{reserved?'Место занято':'Ожидание'}</b>
+  </article>
+}
+
 export function PackPicker({pack,setPack}){
   async function pick(e){
     const file=e.target.files[0]
@@ -93,7 +99,7 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
     auction:'Ставка игрока '+g.turn, cost:g.actor+' выбирает цену',remove:g.turn+' вычёркивает тему',
     bet:'Сделайте ставки', write:'Запишите ответ',review:'Проверяем ответы',finished:'Игра завершена'
   }[phase]
-  const seats=[...scores].sort((a,b)=>a.index-b.index)
+  const seats=g.seatCount?Array.from({length:g.seatCount},(_,i)=>scores.find(p=>p.position===i)):[...scores].sort((a,b)=>a.index-b.index)
   const appeal=async text=>{if(await send('chat',text))open('chat')}
   const complaints=<div className="si-actions">
     {['Я прав!','Я против!','Пожаловаться'].map(label=><button key={label} disabled={busy} title="Отправить ведущему в чат" onClick={()=>appeal(label+' · '+(g.topic||'Табло'))}>{label}</button>)}
@@ -175,14 +181,14 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
       {g.paused?<div className="si-pause">Пауза</div>:controls&&<div className="si-actions si-bar">{controls}</div>}
       {error&&<p role="alert">{error}</p>}
     </section>
-    <section className="si-scores">{seats.map(p=><article key={p.index} className={(clock.stun(p)?'si-stunned ':'')+(p.me?'mine ':'')+((phase==='board'?p.chooser:phase==='judge'&&g.actorIndex===p.index)?'active':'')}>
+    <section className="si-scores">{seats.map((p,i)=>!p?<OpenSeat key={i} number={i+1} reserved={g.reserved?.[i]}/>:<article key={i} data-offline={p.offline} className={(clock.stun(p)?'si-stunned ':'')+(p.me?'mine ':'')+((phase==='board'?p.chooser:phase==='judge'&&g.actorIndex===p.index)?'active':'')}>
       {p.bet==null?<Portrait images={portraits.images} seat={p.index} edit={p.me?edit:null}/>:<div className="si-submission">
         <p>{p.answer||'Нет ответа'} · {p.verdict==='yes'?'+':p.verdict==='no'?'−':'ставка '}{p.bet}</p>
         {phase==='review'&&host&&!p.verdict&&(p.answer?verdict(p.index):<button disabled={busy} onClick={()=>send('no',p.index)}>Засчитать пропуск</button>)}
       </div>}
       {clock.stun(p)>0&&<span className="si-stun-label">Фальстарт · {Math.ceil(clock.stun(p)/1000)} с</span>}
       {phase==='board'&&p.chooser&&<span className="si-turn">Выбирает</span>}
-      <strong title={p.name}>{p.name}</strong><b>{p.score}</b>
+      <strong title={p.name}>{p.name}</strong><b>{p.offline?'Вышел · ':''}{p.score}</b>
     </article>)}</section>
     <Sidebar {...{g,room,portraits,me,send,busy,rules,tab,open,next,managePlayer,bindings,theme,setTheme}}/>
   </main>

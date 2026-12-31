@@ -71,6 +71,42 @@ class HallTests(unittest.TestCase):
         self.assertTrue(self.post('state',**a)['is_host'])
         self.assertTrue(self.post('state',**self.host)['is_host'])
 
+    def test_fixed_seats_across_disconnect_kick_join_and_start(self):
+        a,b = self.player('A'),self.player('B')
+        def seats():
+            return self.post('state',**self.host)['si']['seats']
+        self.post('leave',**a)
+        slots = seats()
+        self.assertEqual([p['name'] for p in slots],['H','A','B'])
+        self.assertFalse(slots[1]['connected'])
+        self.post('manage-player',**self.host,player_id=slots[1]['id'],action='kick')
+        self.assertIsNone(seats()[1])
+        self.assertEqual(seats()[2]['name'],'B')
+        c = self.player('C')
+        self.assertEqual([p['name'] for p in seats()],['H','C','B'])
+        self.post('leave',**c)
+        self.post('party/start',**self.host,game_id='sigame')
+        game = self.post('state',**b)['party']
+        self.assertEqual(game['reserved'],{'0':'C'})
+        self.assertEqual(game['scores'][0]['position'],1)
+        self.post('join',name='C',code=self.code,resume=c['token'])
+        game = self.post('state',**c)['party']
+        self.assertEqual({p['name']:p['position'] for p in game['scores']},{'C':0,'B':1})
+
+    def test_handoff_does_not_move_presenter_or_players(self):
+        a,b = self.player('A'),self.player('B')
+        self.post('si/waiting',**self.host,seat=2)
+        self.post('si/waiting',**b,message='Hello')
+        self.post('leave',**self.host)
+        state = self.post('state',**a)
+        self.assertTrue(state['is_host'])
+        self.assertEqual([p['name'] for p in state['si']['seats']],['B','A','H'])
+        self.post('join',code=self.code,name='H',resume=self.host['token'])
+        game = self.post('party/start',**self.host,game_id='sigame')
+        self.assertEqual(game['hostName'],'B')
+        self.assertEqual(game['chat'][0]['text'],'Hello')
+        self.assertEqual({p['name']:p['position'] for p in game['scores']},{'A':0,'H':1})
+
     def test_timing(self):
         a,b = self.player('A'),self.player('B')
         q = dict(topic='T',price=100,question='Q',answer='A',think=0)
