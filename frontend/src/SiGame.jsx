@@ -16,7 +16,27 @@ const symbols=[
 ]
 function Topic({topic,index}){
   const Icon=symbols.find(([pattern])=>pattern.test(topic))?.[1]||[AcademicCapIcon,BookOpenIcon,SunIcon,StarIcon,BeakerIcon][index%5]
-  return <strong><Icon aria-hidden="true"/><span>{topic}</span></strong>
+  const cell=React.useRef(null)
+  React.useLayoutEffect(()=>{
+    const box=cell.current, label=box.querySelector('span')
+    const fit=()=>{
+      if(!box.clientWidth)return
+      let min=8,max=parseFloat(getComputedStyle(box).fontSize)
+      for(let i=0;i<7;i++){
+        const size=(min+max)/2
+        label.style.fontSize=size+'px'
+        if(label.scrollHeight>box.clientHeight-2*parseFloat(getComputedStyle(box).paddingTop)||label.scrollWidth>label.clientWidth+1)max=size
+        else min=size
+      }
+      label.style.fontSize=min+'px'
+    }
+    const observer=new ResizeObserver(fit)
+    observer.observe(box)
+    fit()
+    document.fonts.ready.then(()=>{if(box.isConnected)fit()})
+    return ()=>observer.disconnect()
+  },[topic])
+  return <strong ref={cell} title={topic}><Icon aria-hidden="true"/><span>{topic}</span></strong>
 }
 
 export function OpenSeat({number,reserved}){
@@ -82,6 +102,7 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
   const send=(action,value='')=>act('action',{action,value:String(value),round:g.round,instance:g.instance})
   const clock=useGameClock(g,me)
   const bindings=useBindings(g,clock,send,busy,tab)
+  const reveal=!host&&g.answer&&['result','review'].includes(phase)
   const next=g.board+1<g.boards?'Следующий раунд':g.hasFinal?'К финалу':'Завершить игру'
   const groups=new Map()
   g.cells?.forEach((q,i)=>{
@@ -125,7 +146,9 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
       <div className="si-round">{g.ending?'Финал':'Раунд '+(g.board+1)}</div>
       <div className="si-host"><Portrait images={portraits.images} seat="host" edit={host?edit:null}/><strong>{g.hostName}</strong></div>
       <div className="si-hint" aria-live="polite">{g.paused?'Игра на паузе':!host&&!me?'Ты зритель':hint}</div>
-      <img className="si-professor" src="/images/si-professor.png" alt="Кабан-профессор"/>
+      {host&&g.answer?<div className="si-private"><small>Правильный ответ</small><b>{g.answer}</b>
+        {phase==='judge'&&g.reply&&<><small>{g.actor}</small><b>{g.reply}</b></>}
+      </div>:<img className="si-professor"  src="/images/si-professor.png" alt="Кабан-профессор"/>}
     </aside>
     <section className="si-stage">
       <div className="si-heading"><b>{phase==='board'?'Выбирает · '+g.chooser:g.topic||g.pack}</b><span>{(phase==='judge'?g.written:g.timers.written)?'Письменно':'Устно'}</span></div>
@@ -133,7 +156,7 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
         <small>{g.selection.by}</small><strong>{g.selection.topic}</strong><b>{g.selection.price}</b>
       </div>}
       <div className="si-content" inert={g.paused?'':undefined}>
-      {phase==='board'?<div className="si-grid" style={{'--rows':groups.size,'--cols':Math.max(...Array.from(groups.values(),r=>r.length))}}>
+      {reveal?<div className="si-question si-reveal"><strong>Правильный ответ</strong><h2>{g.answer}</h2></div>:phase==='board'?<div className="si-grid"  style={{'--rows':groups.size,'--cols':Math.max(...Array.from(groups.values(),r=>r.length))}}>
         {[...groups].map(([topic,row],index)=><div className="si-row" key={topic}>
           <Topic topic={topic} index={index}/>{row.map(({price,i})=><button key={i} aria-label={topic+' за '+price} disabled={busy||!g.canPick||g.used.includes(i)} onClick={()=>send('pick',i)}>{g.used.includes(i)?'':price}</button>)}
         </div>)}
@@ -161,9 +184,9 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
           <input name="reply" autoFocus required maxLength={240} placeholder="Твой ответ" aria-label="Твой ответ"/>
           <button disabled={busy}>Отправить</button>
         </form>}
-        {phase==='judge'&&g.reply&&<p>{g.actor} · <b>{g.reply}</b></p>}
+        {phase==='judge'&&!host&&g.reply&&<p>{g.actor} · <b>{g.reply}</b></p>}
         {phase==='judge'&&g.deciding&&host&&<p>Без решения ответ будет засчитан как неверный</p>}
-        {g.answer&&<p>{['buzz','judge'].includes(phase)?'Только ведущему':'Ответ'} · <b>{g.answer}</b></p>}
+        {!host&&phase==='finished'&&g.answer&&<h2>{g.answer}</h2>}
         {phase==='bet'&&<h2>Сделайте ставки</h2>}
         {['bet','write'].includes(phase)&&<>
           {host?<><p>Готовы {scores.filter(p=>phase==='bet'?p.betPlaced:p.sent).length} из {scores.length}</p>

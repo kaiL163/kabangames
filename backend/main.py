@@ -730,7 +730,7 @@ async def manage_player(body: ManagePlayer):
             raise HTTPException(404, 'Игрок уже вышел из комнаты')
         if si := room.get('si'):
             if body.action == 'transfer':
-                if not si_rooms.online(si,target) or not si_rooms.online(si,si['owner']):
+                if room['players'][target].get('bot') or not si_rooms.online(si,target) or not si_rooms.online(si,si['owner']):
                     raise HTTPException(409,'Передача недоступна, пока хост или игрок вне комнаты')
                 si['owner'] = target
                 si_rooms.swap(room,target)
@@ -739,6 +739,8 @@ async def manage_player(body: ManagePlayer):
                 raise HTTPException(409,'Это место зарезервировано')
             if si_rooms.seats(room)[0] == target:
                 si_rooms.move_presenter(room,room['host'])
+            if target in si.get('bots',[]):
+                si['bots'].remove(target)
             si['accounts'].pop(target,None)
             si.get('portraits',{}).pop(target,None)
             si['portrait_version'] = si.get('portrait_version',0)+1
@@ -962,6 +964,7 @@ async def writing_next(body: Credentials):
         return writing_game.view(room, body.token)
 
 class SIWaitingAction(Credentials):
+    add_bot: bool = False
     message: str = Field(default='',max_length=240)
     seat: int | None = Field(default=None,ge=0,le=15)
 
@@ -974,9 +977,13 @@ async def si_waiting(body: SIWaitingAction):
         si = room.get('si')
         if not si or room.get('party'):
             raise HTTPException(409,'Лобби недоступно')
-        if body.seat is not None:
+        if body.add_bot:
+            if not host:
+                raise HTTPException(403,'Только хост добавляет ботов')
+            si_rooms.add_bot(room)
+        elif body.seat is not None:
             slots = si_rooms.seats(room)
-            if not host or body.seat>=len(slots) or not si_rooms.online(si,slots[body.seat]):
+            if not host or body.seat>=len(slots) or slots[body.seat] in si.get('bots',[]) or not si_rooms.online(si,slots[body.seat]):
                 raise HTTPException(403,'Выберите подключённого ведущего')
             si_rooms.move_presenter(room,slots[body.seat])
             si['portrait_version'] = si.get('portrait_version',0)+1
@@ -1081,7 +1088,7 @@ async def party_start(body: PartyStart):
                 raise HTTPException(409,'Игра уже началась')
             if body.presenter:
                 presenter = next((t for t,p in room['players'].items()
-                                  if p.get('public_id')==body.presenter and si_rooms.online(si,t)),None)
+                                  if not p.get('bot') and p.get('public_id')==body.presenter and si_rooms.online(si,t)),None)
                 if not presenter:
                     raise HTTPException(409,'Выберите подключённого ведущего')
             else:

@@ -185,6 +185,22 @@ def manage(room, token, kind, value):
         return
     if target != room['host'] and target not in room['players']:
         raise ValueError('Игрок вышел из комнаты')
+    if kind=='turn':
+        if g['phase'] not in ('board','result') or g['ending']:
+            raise ValueError('Передать ход можно между вопросами')
+        if target in room.get('si',{}).get('accounts',{}) and time.time()-room['si']['seen'].get(target,0)>=25:
+            raise ValueError('Игрок вне комнаты')
+        g['chooser'] = target
+        if g['phase']=='board':
+            advance(g,'board')
+            if g.get('paused'):
+                g['deadline'] = g['paused']+g['duration']
+        else:
+            g['round'] += 1
+        log(g,'Ход передан · '+g['eligible'][target])
+        return
+    if room['players'].get(target,{}).get('bot'):
+        raise ValueError('Бот не может вести игру')
     if g['phase'] == 'finished' or (g['ending'] and g['phase'] != 'remove'):
         raise ValueError('Финальный вопрос уже открыт')
     if not defer_change(g):
@@ -256,6 +272,8 @@ def update(room):
     if g['phase']=='board' and now >= g.get('round_end',math.inf):
         return next_board(g)
     if not g['deadline'] or now < g['deadline']:
+        if room.get('si',{}).get('bots'):
+            bot_step(room,now)
         return
     if g['phase'] == 'board':
         board = g['pack']['boards'][g['board']]
@@ -420,16 +438,65 @@ def judge(room, kind):
         advance(g, 'result')
 
 
+def bot_step(room, now):
+    g = room['party']
+    phase = g['phase']
+    if phase not in ('board','buzz','judge','give','cost','auction','remove','bet','write'):
+        return
+    if reading_left(g,now) or g.get('draw_at'):
+        return
+    if g.get('bot_round') != g['round']:
+        g.update(bot_round=g['round'],bot_at=now+min(g['duration']*.5,random.uniform(1.2,2.7)))
+        return
+    if now < g['bot_at']:
+        return
+    bots = list(room['si']['bots'])
+    random.shuffle(bots)
+    for t in bots:
+        if t not in g['scores']:
+            continue
+        if phase=='board' and t==g['chooser']:
+            board = g['pack']['boards'][g['board']]
+            select(g,random.choice([i for i in range(len(board)) if i not in g['used']]))
+            return
+        if phase=='buzz' and t not in g['tried']:
+            return apply_action(room,t,'buzz' if random.random()<.58 else 'pass','')
+        if phase=='judge' and t==g['actor'] and not g['deciding']:
+            g['reply'] = current(g)['answer'] if random.random()<.7 else 'Не знаю'
+            start_decision(g,now)
+            return
+        if phase=='give' and t==g['chooser']:
+            return give(g,random.choice([p for p in g['scores'] if p!=t] or [t]))
+        if phase=='cost' and t==g['actor']:
+            return apply_action(room,t,'cost',str(random.choice(g['prices'])))
+        if phase in ('auction','remove') and g['order'][0]==t:
+            if phase=='remove':
+                return apply_action(room,t,'remove',str(random.choice(g['finals'])))
+            return auction(g,'pass' if g['leader'] else 'bid',str(g['price']))
+        if phase=='bet' and t not in g['bets']:
+            g['bets'][t] = max(0,g['scores'][t]['score']//2)
+        if phase=='write' and t not in g['answers']:
+            answer = current(g)['answer'] if random.random()<.55 else 'Не знаю'
+            apply_action(room,t,'write',answer)
+            if g['phase']!='write':
+                return
+
+
 def action(room, token, kind, value):
     g = room['party']
     version = g['round']
     update(room)
     if version != g['round']:
         return
+    return apply_action(room,token,kind,value)
+
+
+def apply_action(room, token, kind, value):
+    g = room['party']
     host = token == g['presenter']
     if kind == 'timer' and (host or token == room['host']):
         return configure(g, value)
-    if kind in ('score','presenter'):
+    if kind in ('score','presenter','turn'):
         return manage(room, token, kind, value)
     phase = g['phase']
     scores = g['scores']
@@ -442,7 +509,7 @@ def action(room, token, kind, value):
     if host and kind == 'pause' and phase != 'finished':
         now = time.time()
         if g.get('paused'):
-            for key in ('round_end','draw_at'):
+            for key in ('round_end','draw_at','bot_at'):
                 if g.get(key):
                     g[key] += now - g['paused']
             if g['deadline']:
@@ -574,7 +641,7 @@ def view(room, token):
         data['reserved'] = {i: (room['host_name'] if t==room['host'] else room['players'][t]['name'])
                             for i,t in enumerate(si['seats'][1:]) if t and i not in g['positions']}
         for i,t in enumerate(g['scores']):
-            rows[i].update(position=g['positions'][i],offline=time.time()-si['seen'].get(t,0)>=25)
+            rows[i].update(bot=t in si.get('bots',[]),position=g['positions'][i],offline=time.time()-si['seen'].get(t,0)>=25)
     data['reading'] = bool(reading)
     if reading:
         data.update(remaining=0, remainingMs=0, durationMs=0, readingMs=0, readDurationMs=0)
@@ -612,7 +679,7 @@ def view(room, token):
                     canBuzz=eligible and token not in g.get('buzzers',[]) and not reading and not g.get('paused') and not stunned)
     if phase in ('buzz','judge','result','write','review','finished'):
         data.update(media=q['media'], cell=cell_id(g), question=q['question'])
-    if phase in ('result','review','finished') or (host and phase in ('buzz','judge')):
+    if phase in ('result','review','finished') or (host and phase in ('buzz','judge','write')):
         data['answer'] = q['answer']
     if phase=='bet':
         data['myBet'] = g['bets'].get(token)

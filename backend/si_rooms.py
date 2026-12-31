@@ -52,7 +52,7 @@ def waiting(room, token):
         host = t == room['host']
         p = room['players'].get(t,{})
         result.append(dict(name=room['host_name'] if host else p['name'],
-                           id=p.get('public_id'), host=host, me=t==token,
+                           id=p.get('public_id'), bot=bool(p.get('bot')), host=host, me=t==token,
                            connected=online(si,t), ready=host or bool(room['ready'].get(t))))
     return dict(seats=result, chat=si.get('chat',[]), portraitVersion=si.get('portrait_version',0))
 
@@ -73,8 +73,22 @@ def summary(code, room):
                 pack=((g or si).get('pack') or {}).get('name','Разминка'))
 
 
+def add_bot(room):
+    si = room['si']
+    if len(room['players']) >= si['capacity']:
+        raise HTTPException(409,'Нет свободных мест')
+    names = {p['name'].casefold() for p in room['players'].values()} | {room['host_name'].casefold()}
+    name = next(f'Бот {i}' for i in range(1,18) if f'бот {i}' not in names)
+    token = secrets.token_urlsafe(32)
+    room['players'][token] = dict(name=name, seen=time.monotonic(), bot=True)
+    room['ready'][token] = True
+    si['accounts'][token] = None
+    si.setdefault('bots',[]).append(token)
+    seats(room)
+
+
 def online(si, token):
-    return time.time()-si['seen'].get(token,0)<25
+    return token in si.get('bots',[]) or time.time()-si['seen'].get(token,0)<25
 
 
 def swap(room, target):
@@ -91,11 +105,14 @@ def swap(room, target):
 
 def refresh(room):
     si = room['si']
+    for t in si.get('bots',[]):
+        si['seen'][t] = time.time()
+        room['players'][t]['seen'] = time.monotonic()
     host = room['host']
     if si['owner'] != host and online(si,si['owner']):
         swap(room,si['owner'])
     elif not online(si,host):
-        other = next((t for t in room['players'] if online(si,t)),None)
+        other = next((t for t in room['players'] if t not in si.get('bots',[]) and online(si,t)),None)
         if other:
             swap(room,other)
     g = room.get('party')

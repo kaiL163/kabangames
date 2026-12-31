@@ -166,13 +166,14 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
           <h1>{si.title}</h1>
           <p>Пакет · {si.pack}</p>
           <button onClick={copy}>{copied?'Ссылка скопирована':'Пригласить игроков'}</button>
+          {data.is_host&&si.count<si.capacity&&<button className="sw-bot" onClick={()=>send({add_bot:true})}>Добавить бота</button>}
           {si.voice&&<a href={si.voice} target="_blank" rel="noreferrer">Голосовой чат ↗</a>}
         </div>
       </div>
       {(notice||error)&&<div className="sw-alert" role="alert">{notice||error}</div>}
       <div className="si-actions si-bar">
         {data.is_host&&<select aria-label="Ведущий" value="0" onChange={e=>send({seat:+e.target.value})}>
-          {si.seats.map((p,i)=>p&&(i===0||p.connected)&&<option key={i} value={i}>{i===0?'Ведущий · ':'Назначить · '}{p.name}</option>)}
+          {si.seats.map((p,i)=>p&&!p.bot&&(i===0||p.connected)&&<option key={i} value={i}>{i===0?'Ведущий · ':'Назначить · '}{p.name}</option>)}
         </select>}
         <button disabled={busy} onClick={data.is_host?()=>start('sigame'):toggleReady}>
           {data.is_host?'Начать игру':data.me_ready?'Отменить готовность':'Я готов'}
@@ -197,7 +198,7 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
           <strong>{p.name}</strong>
           <small>{[p.host&&'Хост',!i&&'Ведущий',!p.connected?'Вышел':p.ready?'Готов':'В комнате'].filter(Boolean).join(' · ')}</small>
           {data.is_host&&!p.host&&<>
-            {p.connected&&<button onClick={()=>managePlayer(p,'transfer')}>Передать хоста</button>}
+            {p.connected&&!p.bot&&<button onClick={()=>managePlayer(p,'transfer')}>Передать хоста</button>}
             <button onClick={()=>managePlayer(p,'kick')}>Исключить</button>
           </>}
         </div>)}

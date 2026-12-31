@@ -107,6 +107,60 @@ class HallTests(unittest.TestCase):
         self.assertEqual(game['chat'][0]['text'],'Hello')
         self.assertEqual({p['name']:p['position'] for p in game['scores']},{'A':0,'H':1})
 
+    def test_bot_and_turn_controls(self):
+        a = self.player('A')
+        self.assertEqual(self.client.post('/api/si/waiting',json=dict(**a,add_bot=True)).status_code,403)
+        self.post('si/waiting',**self.host,add_bot=True)
+        bot = self.room['si']['bots'][0]
+        self.assertEqual(self.client.post('/api/si/waiting',json=dict(**self.host,seat=2)).status_code,403)
+        q = dict(topic='T',price=100,question='Q',answer='A',think=0)
+        self.post('party/start',**self.host,game_id='sigame',pack=dict(name='P',boards=[[q]]))
+        g = self.room['party']
+        host = self.host['token']
+        index = str(list(g['scores']).index(bot))
+        with self.assertRaises(ValueError):
+            sigame.action(self.room,a['token'],'turn',index)
+        sigame.action(self.room,host,'turn',index)
+        self.assertEqual(g['chooser'],bot)
+        sigame.update(self.room)
+        g['bot_at'] = 0
+        sigame.update(self.room)
+        self.assertEqual(g['phase'],'buzz')
+        self.assertNotIn('answer',sigame.view(self.room,a['token']))
+        self.assertEqual(sigame.view(self.room,host)['answer'],'A')
+        with patch.object(sigame.random,'random',return_value=.1):
+            g['bot_at'] = 0
+            sigame.update(self.room)
+            g['draw_at'] = time.time()-.1
+            sigame.update(self.room)
+            self.assertEqual(g['actor'],bot)
+            sigame.update(self.room)
+            g['bot_at'] = 0
+            sigame.update(self.room)
+            self.assertEqual(g['reply'],'A')
+        sigame.action(self.room,host,'yes','')
+        self.assertEqual(g['scores'][bot]['score'],100)
+        self.assertEqual(sigame.view(self.room,a['token'])['answer'],'A')
+
+    def test_bot_only_opponent_and_special_round(self):
+        self.post('si/waiting',**self.host,add_bot=True)
+        bot = self.room['si']['bots'][0]
+        q = dict(topic='T',price=100,question='Q',answer='A',kind='stakeAll')
+        self.post('party/start',**self.host,game_id='sigame',pack=dict(name='P',boards=[[q]]))
+        g = self.room['party']
+        sigame.select(g,0)
+        for phase in ('bet','write'):
+            sigame.update(self.room)
+            g['bot_at'] = 0
+            sigame.update(self.room)
+            if phase=='bet':
+                self.assertIn(bot,g['bets'])
+                sigame.action(self.room,self.host['token'],'open','')
+        self.assertIn(bot,g['answers'])
+        self.assertEqual(g['phase'],'review')
+        self.post('leave',**self.host)
+        self.assertNotEqual(self.room['host'],bot)
+
     def test_timing(self):
         a,b = self.player('A'),self.player('B')
         q = dict(topic='T',price=100,question='Q',answer='A',think=0)

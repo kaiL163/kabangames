@@ -94,7 +94,7 @@ function People({g,images,busy,send,managePlayer}){
       const active=selected===p.index
       const judge=p.index==='host'
       const roles=[p.owner&&'Хост',judge&&'Ведущий',p.me&&'Ты'].filter(Boolean).join(' · ')
-      const transfer=g.isOwner&&!p.owner&&p.publicId
+      const transfer=g.isOwner&&!p.bot&&!p.owner&&p.publicId
       const enabled=transfer||(!judge&&canEdit)
       return <section key={p.index}>
         <button className="si-member" disabled={!enabled} aria-expanded={active} onClick={()=>select(active?null:p.index)}>
@@ -103,7 +103,7 @@ function People({g,images,busy,send,managePlayer}){
         </button>
         {enabled&&active&&<div className="si-manage">
           {!judge&&canEdit&&<ScoreEditor key={p.name+':'+p.score} player={p} send={send} busy={busy}/>}
-          {!judge&&canChange&&!p.pending&&<button disabled={busy} onClick={async()=>{
+          {!judge&&!p.bot&&canChange&&!p.pending&&<button disabled={busy} onClick={async()=>{
             if(confirm('Назначить ведущим '+p.name+(g.deferred?' после текущего вопроса?':'?')+' Прежний ведущий станет игроком.')){
               if(await send('presenter',p.index))select(null)
             }
@@ -120,6 +120,11 @@ export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,manag
   const list=useRef(null)
   const [draft,setDraft]=useState('')
   const host=g.isPresenter
+  const [tool,setTool]=useState('')
+  const [seat,pick]=useState('')
+  const players=[...g.scores].sort((a,b)=>a.index-b.index)
+  const target=players.find(p=>p.name===seat)||players.find(p=>p.chooser)||players[0]
+  const canPass=!g.ending&&['board','result'].includes(g.phase)
   const last=g.chat?.at(-1)
   useEffect(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight},[tab,g.chat?.length,last?.text,last?.name])
   const nav=[['chat','Чат',ChatBubbleOvalLeftIcon],['players','Игроки',UserGroupIcon],['help','Правила',InformationCircleIcon],['settings','Аватарка и настройки',Cog6ToothIcon]]
@@ -154,9 +159,21 @@ export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,manag
       </>}
       {host&&g.phase==='board'&&<button disabled={busy||g.paused} onClick={()=>{if(confirm('Пропустить оставшиеся вопросы?'))send('final')}}>{next}</button>}
     </div>
-    {host&&g.phase!=='finished'&&<div className="si-controls">
-      <button disabled={busy||g.paused} title="Пауза" aria-label="Пауза" onClick={()=>send('pause')}><PauseIcon/></button>
-      <button disabled={busy||!g.paused} title="Продолжить" aria-label="Продолжить" onClick={()=>send('pause')}><PlayIcon/></button>
-    </div>}
+    {(host||g.isOwner)&&target&&<>
+      {tool&&<div className="si-quick si-people">
+        <select aria-label="Выбрать игрока" value={target.name} onChange={e=>pick(e.target.value)}>
+          {players.map(p=><option key={p.index} value={p.name}>{p.name} · {p.score}</option>)}
+        </select>
+        {tool==='score'?<ScoreEditor key={target.name+':'+target.score} player={target} busy={busy} send={send}/>:
+          <button disabled={busy||!canPass||target.offline||target.chooser} onClick={async()=>{if(await send('turn',target.index))setTool('')}}>
+            {!canPass?'Между вопросами':target.offline?'Игрок вышел':target.chooser?'Сейчас выбирает':'Передать ход'}
+          </button>}
+      </div>}
+      <div className="si-controls">
+        {host&&g.phase!=='finished'&&<button disabled={busy} title={g.paused?'Продолжить':'Пауза'} aria-label={g.paused?'Продолжить':'Пауза'} onClick={()=>send('pause')}>{g.paused?<PlayIcon/>:<PauseIcon/>}</button>}
+        <button aria-pressed={tool==='score'} onClick={()=>setTool(tool==='score'?'':'score')}>Баллы</button>
+        {!g.ending&&g.phase!=='finished'&&<button aria-pressed={tool==='turn'} title="Передать ход" onClick={()=>setTool(tool==='turn'?'':'turn')}>Ход</button>}
+      </div>
+    </>}
   </aside>
 }
