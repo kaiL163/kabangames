@@ -228,16 +228,23 @@ body:has(.si) .reaction-dock,body:has(.si) .network-status.is-online{display:non
 .si .si-timer{height:clamp(22px,4dvh,38px)}
 .si-timer.judge i{background:#bd6b16}
 .si-bar>strong{align-self:center;text-align:center}
-.si-pick{pointer-events:none;position:absolute;inset:12% 6% 20%;z-index:2;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;gap:1dvh;border-radius:16px;background:var(--ink);color:var(--paper);animation:si-select 1.35s both;box-shadow:0 6px 25px #0005}
-.si-pick small{font-size:1.25em}
-.si-pick strong{font-size:clamp(21px,3vw,52px)}
-.si-pick b{font-size:clamp(32px,6vw,88px);color:#ffc86b}
-@keyframes si-select{from{opacity:0;transform:scale(.7)}15%,75%{opacity:1;transform:scale(1)}to{opacity:0;transform:scale(1.05);visibility:hidden}}
-@media(prefers-reduced-motion:reduce){.si-pick{transform:none!important}}
+.si .si-row button.si-selected:disabled{background:#ffcb54;color:#13271e;opacity:1;box-shadow:inset 0 0 0 4px #fff3be}
+.si .si-heading{padding-inline:6px;gap:12px}
+.si .si-heading span{white-space:nowrap;flex:none}
+.si .si-left nav{margin-inline:var(--pad)}
+.si .si-left nav strong{letter-spacing:.06em;font-size:1.15em}
+@media(min-width:741px) and (orientation:landscape){
+ .si.si-wait .si-left nav{display:grid;grid-template-columns:var(--bar) 1fr var(--bar)}
+ .si.si-wait .si-left nav button{border:2px solid var(--ink);border-radius:8px}
+ .si.si-wait .si-stage{margin-inline:4px}
+}
+@media(max-width:740px),(orientation:portrait){
+ .si .si-left nav .sw-full{display:none}
+}
 .si[data-si-theme=blue]{--ink:#172e70;--field:#112565;--paper:#edf1ff;--blue:#193888}
 .si[data-si-theme=night]{--ink:#d5ecff;--field:#19283a;--paper:#111d2c;--blue:#415b7a}
 .si[data-si-theme=night] .si-content,.si[data-si-theme=night] .si-log small,.si[data-si-theme=night] .si-log p b,.si[data-si-theme=night] .si-timing-settings small{color:#d5ecff}
-.si[data-si-theme=night] .si-pick,.si[data-si-theme=night] .si-people .si-member[aria-expanded=true],.si[data-si-theme=night] .si-log p,.si[data-si-theme=night] .si-scores article.active,.si[data-si-theme=night] .si-scores .mine{background:#315270;color:white}
+.si[data-si-theme=night] .si-people .si-member[aria-expanded=true],.si[data-si-theme=night] .si-log p,.si[data-si-theme=night] .si-scores article.active,.si[data-si-theme=night] .si-scores .mine{background:#315270;color:white}
 .si[data-si-theme=night] .si-scores .active strong{background:#285e4a}
 .si[data-si-theme=night] .si-log:before{opacity:.13}
 .si[data-si-theme=night] .si-row button:enabled:hover{background:#354a66}

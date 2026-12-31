@@ -145,20 +145,17 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
       {camera?.enabled&&<button className="si-cam-live" onClick={()=>camera.setEnabled(false)}>Камера включена · выключить</button>}
       <div className="si-round">{g.ending?'Финал':'Раунд '+(g.board+1)}</div>
       <div className="si-host"><Portrait images={portraits.images} seat="host" edit={host?edit:null}/><strong>{g.hostName}</strong></div>
-      <div className="si-hint" aria-live="polite">{g.paused?'Игра на паузе':!host&&!me?'Ты зритель':hint}</div>
+      <div className="si-hint" aria-live="polite">{g.paused?'Игра на паузе':g.highlight!=null?'Вопрос за '+g.cells[g.highlight].price:!host&&!me?'Ты зритель':hint}</div>
       {host&&g.answer?<div className="si-private"><small>Правильный ответ</small><b>{g.answer}</b>
         {phase==='judge'&&g.reply&&<><small>{g.actor}</small><b>{g.reply}</b></>}
       </div>:<img className="si-professor"  src="/images/si-professor.png" alt="Кабан-профессор"/>}
     </aside>
     <section className="si-stage">
-      <div className="si-heading"><b>{phase==='board'?'Выбирает · '+g.chooser:g.topic||g.pack}</b><span>{(phase==='judge'?g.written:g.timers.written)?'Письменно':'Устно'}</span></div>
-      {g.selection&&<div className="si-pick" key={g.board+'-'+g.used.length}>
-        <small>{g.selection.by}</small><strong>{g.selection.topic}</strong><b>{g.selection.price}</b>
-      </div>}
+      <div className="si-heading"><b>{g.highlight!=null?'Выбран вопрос':phase==='board'?'Выбирает · '+g.chooser:g.topic||g.pack}</b><span>{(phase==='judge'?g.written:g.timers.written)?'Письменно':'Устно'}</span></div>
       <div className="si-content" inert={g.paused?'':undefined}>
       {reveal?<div className="si-question si-reveal"><strong>Правильный ответ</strong><h2>{g.answer}</h2></div>:phase==='board'?<div className="si-grid"  style={{'--rows':groups.size,'--cols':Math.max(...Array.from(groups.values(),r=>r.length))}}>
         {[...groups].map(([topic,row],index)=><div className="si-row" key={topic}>
-          <Topic topic={topic} index={index}/>{row.map(({price,i})=><button key={i} aria-label={topic+' за '+price} disabled={busy||!g.canPick||g.used.includes(i)} onClick={()=>send('pick',i)}>{g.used.includes(i)?'':price}</button>)}
+          <Topic topic={topic} index={index}/>{row.map(({price,i})=><button key={i} className={g.highlight===i?"si-selected":undefined} aria-label={topic+' за '+price} disabled={busy||!g.canPick||g.used.includes(i)} onClick={()=>send('pick',i)}>{g.used.includes(i)?'':price}</button>)}
         </div>)}
       </div>:<div className={'si-question si-'+phase} aria-live="polite">
         {!g.ending&&g.kind!=='simple'&&<h3>{{stake:'Аукцион',secret:'Кот в мешке',secretPublicPrice:'Кот с открытой ценой',secretNoQuestion:'Кот · подарок',noRisk:'Без риска · двойная цена',stakeAll:'Ставки всех игроков'}[g.kind]}</h3>}
@@ -210,7 +207,7 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
         {phase==='review'&&host&&!p.verdict&&(p.answer?verdict(p.index):<button disabled={busy} onClick={()=>send('no',p.index)}>Засчитать пропуск</button>)}
       </div>}
       {clock.stun(p)>0&&<span className="si-stun-label">Фальстарт · {Math.ceil(clock.stun(p)/1000)} с</span>}
-      {phase==='board'&&p.chooser&&<span className="si-turn">Выбирает</span>}
+      {phase==='board'&&g.highlight==null&&p.chooser&&<span className="si-turn">Выбирает</span>}
       <strong title={p.name}>{p.name}</strong><b>{p.offline?'Вышел · ':''}{p.score}</b>
     </article>)}</section>
     <Sidebar {...{g,room,portraits,me,send,busy,rules,tab,open,next,managePlayer,bindings,theme,setTheme}}/>

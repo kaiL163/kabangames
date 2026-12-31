@@ -1,8 +1,9 @@
 import React,{useEffect,useState} from 'react'
 import {Link,useSearchParams} from 'react-router-dom'
 import {useAccount} from './Account.jsx'
-import {Portrait,usePortraits} from './SiPanel.jsx'
-import {ArrowRightStartOnRectangleIcon,ChatBubbleOvalLeftIcon,UserGroupIcon,XMarkIcon,PaperAirplaneIcon} from '@heroicons/react/24/solid'
+import {useBindings} from './SiTiming.jsx'
+import {Portrait,Sidebar,usePortraits} from './SiPanel.jsx'
+import {ArrowRightStartOnRectangleIcon,ChatBubbleOvalLeftIcon,UserGroupIcon,ArrowsPointingOutIcon} from '@heroicons/react/24/solid'
 import {PackPicker,OpenSeat} from './SiGame.jsx'
 import {AdjustmentsHorizontalIcon,ArrowLeftIcon,LockClosedIcon,CubeIcon} from '@heroicons/react/24/solid'
 import './siHall.css'
@@ -120,23 +121,25 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
   const si=data.si
   const [presenter,...players]=si.seats
   const [tab,open]=useState('')
-  const [message,type]=useState('')
   const [notice,warn]=useState('')
   const [copied,mark]=useState(false)
-  const log=React.useRef(null)
-  const {images}=usePortraits({instance:'waiting',portraitVersion:si.portraitVersion},room,api)
+  const portraits=usePortraits({instance:'waiting',portraitVersion:si.portraitVersion},room,api)
   const connected=si.seats.filter(p=>p?.connected&&!p.host)
   const ready=connected.filter(p=>p.ready).length
   const invite=location.origin+'/sigame?code='+room.code
-  const theme=localStorage.getItem('si-theme')||'classic'
-  useEffect(()=>{
-    if(log.current)log.current.scrollTop=log.current.scrollHeight
-  },[si.chat.length,si.chat.at(-1)?.text,tab])
+  const [theme,setTheme]=useState(()=>localStorage.getItem('si-theme')||'classic')
+  const {images}=portraits
+  const scores=players.flatMap((p,index)=>p?[{...p,index,owner:p.host,publicId:p.id,offline:!p.connected}]:[])
+  const g={...si,phase:'waiting',isPresenter:presenter.me,isOwner:data.is_host,hostName:presenter.name,
+    presenterId:presenter.id,presenterOwner:presenter.host,scores,seatCount:si.capacity}
+  const me=scores.find(p=>p.me)
+  const dispatch=(action,value)=>send(action==='chat'?{message:value}:{control:action,value:String(value)})
+  const bindings=useBindings(g,{},dispatch,busy,tab)
   async function send(body){
     warn('')
     try{
       await api('si/waiting',{code:room.code,token:room.token,...body})
-      if(body.message)type('')
+      return true
     }catch(e){warn(e.message)}
   }
   async function copy(){
@@ -148,8 +151,9 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
       <nav>
         <button onClick={leave} aria-label="Выйти" title="Выйти"><ArrowRightStartOnRectangleIcon/></button>
         <strong>{room.code}</strong>
+        <button className="sw-full" aria-label="Полный экран" onClick={()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}><ArrowsPointingOutIcon/></button>
         <button className="si-hide" aria-label="Чат" onClick={()=>open('chat')}><ChatBubbleOvalLeftIcon/></button>
-        <button className="si-hide" aria-label="Участники" onClick={()=>open('people')}><UserGroupIcon/></button>
+        <button className="si-hide" aria-label="Участники" onClick={()=>open('players')}><UserGroupIcon/></button>
       </nav>
       <div className="si-round">Ведущий</div>
       <div className="si-host" data-offline={!presenter.connected}>
@@ -183,35 +187,11 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
     <section className="si-scores">
       {players.map((p,i)=>p?<article key={i} data-offline={!p.connected} className={p.connected&&p.ready?'active':p.me?'mine':''}>
         <Portrait images={images} seat={i}/>
+        {p.chooser&&<span className="si-turn">Первый ход</span>}
         <strong title={p.name}>{p.name}{p.me?' · вы':''}</strong>
-        <b>{!p.connected?'Вышел':p.host?'Хост':p.ready?'Готов':'В комнате'}</b>
+        <b>{!p.connected?'Вышел':p.host?'Хост':p.ready?'Готов':'В комнате'}{p.score?' · '+p.score:''}</b>
       </article>:<OpenSeat number={i+1} key={i}/>)}
     </section>
-    <aside className={'si-side '+(tab?'si-expanded':'')}>
-      <nav>
-        <button className="si-hide" aria-label="Закрыть" onClick={()=>open('')}><XMarkIcon/></button>
-        <button aria-pressed={tab!=='people'} onClick={()=>open('chat')}>Чат</button>
-        <button aria-pressed={tab==='people'} onClick={()=>open('people')}>Участники</button>
-      </nav>
-      {tab==='people'?<div className="si-log sw-members">
-        {si.seats.map((p,i)=>p&&<div key={i}>
-          <strong>{p.name}</strong>
-          <small>{[p.host&&'Хост',!i&&'Ведущий',!p.connected?'Вышел':p.ready?'Готов':'В комнате'].filter(Boolean).join(' · ')}</small>
-          {data.is_host&&!p.host&&<>
-            {p.connected&&!p.bot&&<button onClick={()=>managePlayer(p,'transfer')}>Передать хоста</button>}
-            <button onClick={()=>managePlayer(p,'kick')}>Исключить</button>
-          </>}
-        </div>)}
-      </div>:<>
-        <div className="si-log" role="log" ref={log}>
-          <small>Хост · {si.host}</small>
-          {si.chat.map((m,i)=><p key={i}><b>{m.name}</b>{m.text}</p>)}
-        </div>
-        <form onSubmit={e=>{e.preventDefault();if(message.trim())send({message})}}>
-          <input value={message} maxLength={240} placeholder="Сообщение" onChange={e=>type(e.target.value)}/>
-          <button aria-label="Отправить"><PaperAirplaneIcon/></button>
-        </form>
-      </>}
-    </aside>
+    <Sidebar {...{g,room,portraits,me,busy,tab,open,managePlayer,bindings,theme,setTheme}} send={dispatch}/>
   </main>
 }

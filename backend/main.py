@@ -735,10 +735,27 @@ async def manage_player(body: ManagePlayer):
                 si['owner'] = target
                 si_rooms.swap(room,target)
                 return {'ok':True}
-            if room.get('party') or target==si['owner']:
-                raise HTTPException(409,'Это место зарезервировано')
-            if si_rooms.seats(room)[0] == target:
+            if target==si['owner']:
+                si['owner'] = room['host']
+            slots = si_rooms.seats(room)
+            if game:=room.get('party'):
+                if 'positions' in game:
+                    slots[0] = game['presenter']
+                    for pos,t in zip(game['positions'],game['scores']):
+                        slots[pos+1] = t
+            party.sigame.kick(room,target)
+            if room.get('party'):
+                game = room['party']
+                slots[0] = game['presenter']
+                for pos,t in zip(game.get('positions',[]),game['scores']):
+                    slots[pos+1] = t
+            elif slots[0]==target:
                 si_rooms.move_presenter(room,room['host'])
+            if target in slots:
+                slots[slots.index(target)] = None
+            if target in si['left']:
+                si['left'].remove(target)
+            si.get('points',{}).pop(target,None)
             if target in si.get('bots',[]):
                 si['bots'].remove(target)
             si['accounts'].pop(target,None)
@@ -965,6 +982,8 @@ async def writing_next(body: Credentials):
 
 class SIWaitingAction(Credentials):
     add_bot: bool = False
+    control: Literal['timer','turn','score'] | None = None
+    value: str = Field(default='',max_length=64)
     message: str = Field(default='',max_length=240)
     seat: int | None = Field(default=None,ge=0,le=15)
 
@@ -977,7 +996,28 @@ async def si_waiting(body: SIWaitingAction):
         si = room.get('si')
         if not si or room.get('party'):
             raise HTTPException(409,'Лобби недоступно')
-        if body.add_bot:
+        if body.control:
+            slots = si_rooms.seats(room)
+            if not host and slots[0]!=body.token:
+                raise HTTPException(403,'Только хост и ведущий управляют игрой')
+            if body.control=='timer':
+                try:
+                    party.sigame.configure(dict(phase='waiting',timers=si['timers']),body.value)
+                except ValueError as exc:
+                    raise HTTPException(400,str(exc))
+            else:
+                index,_,amount = body.value.partition(':')
+                if index not in map(str,range(len(slots)-1)) or not (target:=slots[int(index)+1]):
+                    raise HTTPException(409,'Выберите участника')
+                if body.control=='turn':
+                    if not si_rooms.online(si,target):
+                        raise HTTPException(409,'Игрок вне комнаты')
+                    si['first'] = target
+                elif amount.removeprefix('-').isdecimal() and abs(int(amount))<=999999999:
+                    si.setdefault('points',{})[target] = int(amount)
+                else:
+                    raise HTTPException(400,'Недопустимый счёт')
+        elif body.add_bot:
             if not host:
                 raise HTTPException(403,'Только хост добавляет ботов')
             si_rooms.add_bot(room)
@@ -1107,6 +1147,12 @@ async def party_start(body: PartyStart):
                 si_rooms.move_presenter(room,presenter)
                 slots = si_rooms.seats(room)[1:]
                 g['positions'] = [slots.index(t) for t in g['scores']]
+                if si.get('first') in g['scores']:
+                    g['chooser'] = si['first']
+                for t,row in g['scores'].items():
+                    row['score'] = si.get('points',{}).get(t,0)
+                si.pop('first',None)
+                si['points'] = {t:v for t,v in si.get('points',{}).items() if t not in g['scores'] and t!=presenter}
                 g['chat'] = si.get('chat',[]).copy()
                 images = si.get('portraits',{})
                 g['portraits'] = {str(i):images.get(t,'') for i,t in enumerate(g['scores'])}

@@ -150,6 +150,51 @@ def change_presenter(g, target):
     log(g, 'Теперь ведёт ' + g['presenter_name'])
 
 
+def kick(room, target):
+    g = room['party']
+    if not g:
+        return
+    if g['presenter']==target:
+        if room['host'] not in g['scores']:
+            room['party'] = None
+            return
+        change_presenter(g,room['host'])
+    if target not in g['scores']:
+        return
+    if len(g['scores'])==1:
+        room['party'] = None
+        return
+    index = list(g['scores']).index(target)
+    if 'positions' in g:
+        g['positions'].pop(index)
+    images = g.get('portraits',{})
+    g['portraits'] = {str(i):images.get(str(i+(i>=index)),'') for i in range(len(g['scores'])-1)}
+    g['portraits']['host'] = images.get('host','')
+    g['portrait_version'] = g.get('portrait_version',0)+1
+    for key in ('scores','eligible','bets','answers','verdicts','stuns'):
+        g.get(key,{}).pop(target,None)
+    for key in ('order','tried','buzzers'):
+        if target in g.get(key,[]):
+            g[key].remove(target)
+    if not g.get('buzzers'):
+        g.pop('draw_at',None)
+    if g.get('pending_presenter')==target:
+        g.pop('pending_presenter')
+    if g['chooser']==target:
+        g['chooser'] = next(iter(g['scores']))
+    if g.get('actor')==target:
+        g['actor'] = None
+        if g['phase'] in ('cost','judge'):
+            advance(g,'result')
+    if g['phase']=='auction' and g.get('leader')==target:
+        advance(g,'result')
+    if g['phase']=='review' and len(g['verdicts'])==len(g['scores']):
+        advance(g,'finished' if g['ending'] else 'result')
+    if g['phase']=='write' and len(g['answers'])==len(g['scores']):
+        advance(g,'review')
+    g['round'] += 1
+
+
 def defer_change(g):
     return g['phase'] not in ('board', 'remove') and (g['phase'] != 'result' or bool(g['verdicts']))
 
@@ -275,10 +320,12 @@ def update(room):
         if room.get('si',{}).get('bots'):
             bot_step(room,now)
         return
-    if g['phase'] == 'board':
+    if g['phase']=='picking':
+        select(g,g.pop('picked_cell'))
+    elif g['phase'] == 'board':
         board = g['pack']['boards'][g['board']]
         free = [i for i in range(len(board)) if i not in g['used']]
-        select(g, random.choice(free), automatic=True)
+        highlight(g,random.choice(free),automatic=True)
     elif g['phase']=='result':
         next_round(room)
     elif g['phase']=='give':
@@ -343,11 +390,18 @@ def cell_id(g):
 
 
 def current(g):
-    if g['phase'] in ('board', 'remove') or (g['phase']=='finished' and not g['ending']):
+    if g['phase'] in ('board', 'picking', 'remove') or (g['phase']=='finished' and not g['ending']):
         return None
     if g['ending']:
         return g['pack']['finals'][g['finals'][0]]
     return g['pack']['boards'][g['board']][g['used'][-1]]
+
+
+def highlight(g, cell, automatic=False):
+    if 'positions' not in g:
+        return select(g,cell,automatic)
+    g['picked_cell'] = cell
+    advance(g,'picking',1.5)
 
 
 def select(g, cell, automatic=False):
@@ -457,7 +511,7 @@ def bot_step(room, now):
             continue
         if phase=='board' and t==g['chooser']:
             board = g['pack']['boards'][g['board']]
-            select(g,random.choice([i for i in range(len(board)) if i not in g['used']]))
+            highlight(g,random.choice([i for i in range(len(board)) if i not in g['used']]))
             return
         if phase=='buzz' and t not in g['tried']:
             return apply_action(room,t,'buzz' if random.random()<.58 else 'pass','')
@@ -528,7 +582,7 @@ def apply_action(room, token, kind, value):
         board = g['pack']['boards'][g['board']]
         if value not in map(str, range(len(board))) or int(value) in g['used']:
             raise ValueError('Выберите свободную ячейку')
-        select(g, int(value))
+        highlight(g, int(value))
         if host:
             g['picked_by'] = g['presenter_name']
     elif phase == 'give' and kind == 'give' and target and (host or token == g['chooser']):
@@ -640,6 +694,8 @@ def view(room, token):
         data['seatCount'] = si['capacity']
         data['reserved'] = {i: (room['host_name'] if t==room['host'] else room['players'][t]['name'])
                             for i,t in enumerate(si['seats'][1:]) if t and i not in g['positions']}
+        data['reserves'] = [dict(name=data['reserved'][i],publicId=room['players'][t].get('public_id'))
+                            for i,t in enumerate(si['seats'][1:]) if i in data['reserved'] and t in room['players']]
         for i,t in enumerate(g['scores']):
             rows[i].update(bot=t in si.get('bots',[]),position=g['positions'][i],offline=time.time()-si['seen'].get(t,0)>=25)
     data['reading'] = bool(reading)
@@ -651,7 +707,9 @@ def view(room, token):
         data.update(written=g['written'], deciding=g['deciding'], myTurn=token==g['actor'])
         if host or token == g['actor']:
             data['reply'] = g['reply']
-    if phase == 'board':
+    if phase=='picking':
+        data.update(phase='board',highlight=g['picked_cell'],canPick=False,remaining=0,remainingMs=0,durationMs=0)
+    if phase in ('board','picking'):
         data['cells'] = [dict(topic=c['topic'], price=c['price']) for c in pack['boards'][g['board']]]
     if phase in ('auction','remove'):
         turn = g['order'][0]
@@ -663,8 +721,6 @@ def view(room, token):
     q = current(g)
     if q is None:
         return data
-    if not g['ending'] and now - g.get('picked_at',0) < 1.6:
-        data['selection'] = dict(topic=q['topic'], price=q['price'], by=g.get('picked_by'))
     data['kind'] = 'stakeAll' if g['ending'] else g['kind']
     if phase == 'give':
         data.update(exclude=q.get('exclude') and len(rows)>1)

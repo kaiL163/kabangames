@@ -125,6 +125,14 @@ class HallTests(unittest.TestCase):
         sigame.update(self.room)
         g['bot_at'] = 0
         sigame.update(self.room)
+        self.assertEqual(g['phase'],'picking')
+        for person in (host,a['token']):
+            view = sigame.view(self.room,person)
+            self.assertEqual(view['highlight'],0)
+            self.assertFalse(view['canPick'])
+            self.assertNotIn('question',view)
+        g['deadline'] = time.time()-.1
+        sigame.update(self.room)
         self.assertEqual(g['phase'],'buzz')
         self.assertNotIn('answer',sigame.view(self.room,a['token']))
         self.assertEqual(sigame.view(self.room,host)['answer'],'A')
@@ -160,6 +168,33 @@ class HallTests(unittest.TestCase):
         self.assertEqual(g['phase'],'review')
         self.post('leave',**self.host)
         self.assertNotEqual(self.room['host'],bot)
+
+    def test_waiting_controls_and_reserved_kick(self):
+        a,b = self.player('A'),self.player('B')
+        for control,value in [('score','1:300'),('turn','1'),('timer','choice:45')]:
+            self.post('si/waiting',**self.host,control=control,value=value)
+        self.post('leave',**a)
+        game = self.post('party/start',**self.host,game_id='sigame')
+        self.assertEqual(game['scores'][0]['score'],300)
+        self.assertEqual(game['timers']['choice'],45)
+        self.post('manage-player',**self.host,player_id=game['reserves'][0]['publicId'],action='kick')
+        state = self.post('state',**b)['party']
+        self.assertFalse(state['reserved'])
+        self.assertEqual(state['scores'][0]['position'],1)
+
+    def test_kick_active_chooser_and_presenter(self):
+        a,b = self.player('A'),self.player('B')
+        self.post('party/start',**self.host,game_id='sigame')
+        g = self.room['party']
+        g['chooser'] = a['token']
+        self.post('manage-player',**self.host,player_id=self.room['players'][a['token']]['public_id'],action='kick')
+        self.assertEqual(self.post('state',**b)['party']['chooser'],'B')
+        self.assertEqual(self.client.post('/api/state',json=a).status_code,403)
+        self.post('leave',**self.host)
+        state = self.post('state',**b)
+        self.post('manage-player',**b,player_id=state['party']['presenterId'],action='kick')
+        self.assertIsNone(self.room['party'])
+        self.assertTrue(self.post('state',**b)['si']['seats'][0]['me'])
 
     def test_timing(self):
         a,b = self.player('A'),self.player('B')

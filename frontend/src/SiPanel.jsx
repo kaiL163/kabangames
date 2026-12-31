@@ -82,7 +82,7 @@ function People({g,images,busy,send,managePlayer}){
   const canEdit=g.isOwner||g.isPresenter
   const presenter={name:g.hostName,index:'host',owner:g.presenterOwner,publicId:g.presenterId}
   const people=[presenter,...[...g.scores].sort((a,b)=>a.index-b.index)]
-  const canChange=g.phase!=='finished'&&(!g.ending||g.phase==='remove')
+  const canChange=g.phase!=='waiting'&&g.phase!=='finished'&&(!g.ending||g.phase==='remove')
   return <div className="si-log si-people">
     <h3>Участники</h3>
     {g.pendingName&&<p>После вопроса ведёт {g.pendingName}
@@ -93,9 +93,10 @@ function People({g,images,busy,send,managePlayer}){
     {people.map(p=>{
       const active=selected===p.index
       const judge=p.index==='host'
-      const roles=[p.owner&&'Хост',judge&&'Ведущий',p.me&&'Ты'].filter(Boolean).join(' · ')
-      const transfer=g.isOwner&&!p.bot&&!p.owner&&p.publicId
-      const enabled=transfer||(!judge&&canEdit)
+      const roles=[p.offline&&'Место занято · вне комнаты',p.owner&&'Хост',judge&&'Ведущий',p.me&&'Ты'].filter(Boolean).join(' · ')
+      const kick=g.isOwner&&g.seatCount&&!p.owner&&p.publicId
+      const transfer=g.isOwner&&!p.offline&&!p.bot&&!p.owner&&p.publicId
+      const enabled=kick||transfer||(!judge&&canEdit)
       return <section key={p.index}>
         <button className="si-member" disabled={!enabled} aria-expanded={active} onClick={()=>select(active?null:p.index)}>
           <Portrait images={images} seat={p.index}/><span>{p.name}<small>{roles}</small></span>
@@ -108,10 +109,15 @@ function People({g,images,busy,send,managePlayer}){
               if(await send('presenter',p.index))select(null)
             }
           }}>{g.deferred?'Ведущий со следующего вопроса':'Назначить ведущим'}</button>}
+          {kick&&<button disabled={busy} onClick={()=>managePlayer({id:p.publicId,name:p.name},'kick')}>Исключить</button>}
           {transfer&&<button disabled={busy} onClick={()=>managePlayer({id:p.publicId,name:p.name},'transfer')}>Передать хоста</button>}
         </div>}
       </section>
     })}
+    {g.reserves?.map(p=><section key={p.publicId}>
+      <strong>{p.name}</strong><small>Место зарезервировано</small>
+      {g.isOwner&&<button onClick={()=>managePlayer({id:p.publicId,name:p.name},'kick')}>Исключить</button>}
+    </section>)}
   </div>
 }
 
@@ -124,17 +130,18 @@ export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,manag
   const [seat,pick]=useState('')
   const players=[...g.scores].sort((a,b)=>a.index-b.index)
   const target=players.find(p=>p.name===seat)||players.find(p=>p.chooser)||players[0]
-  const canPass=!g.ending&&['board','result'].includes(g.phase)
+  const canPass=!g.ending&&['waiting','board','result'].includes(g.phase)
   const last=g.chat?.at(-1)
   useEffect(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight},[tab,g.chat?.length,last?.text,last?.name])
   const nav=[['chat','Чат',ChatBubbleOvalLeftIcon],['players','Игроки',UserGroupIcon],['help','Правила',InformationCircleIcon],['settings','Аватарка и настройки',Cog6ToothIcon]]
   const mine=host?'host':me?.index
   return <aside className={'si-side '+(tab?'si-expanded':'')}>
-    <nav>{nav.map(([key,title,Icon])=><button key={key} title={title} aria-label={title} aria-pressed={(tab||'chat')===key} onClick={()=>key==='help'?rules():open(key)}><Icon/></button>)}
+    <nav>{nav.filter(([key])=>key!=='help'||rules).map(([key,title,Icon])=><button key={key} title={title} aria-label={title} aria-pressed={(tab||'chat')===key} onClick={()=>key==='help'?rules():open(key)}><Icon/></button>)}
       <button className="si-hide" aria-label="Закрыть панель" onClick={()=>open('')}><XMarkIcon/></button>
     </nav>
     {(!tab||tab==='chat')&&<>
       <div className="si-log" ref={list} role="log">
+        {g.phase==='waiting'&&<small>Хост · {g.host}<br/></small>}
         <small>Комната {room.code} · {g.pack}</small>
         {(g.chat||[]).map((m,i)=><p key={i}><b>{m.name}{m.host?' · ведущий':''}</b>{m.text}</p>)}
       </div>
@@ -145,7 +152,7 @@ export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,manag
     </>}
     {tab==='players'&&<People {...{g,images,busy,send,managePlayer}}/>}
     <div className="si-log si-settings" hidden={tab!=='settings'}>
-      <CameraStrip/>
+      {g.phase!=='waiting'&&<CameraStrip/>}
       <TimingSettings {...{g,bindings,send,busy,theme,setTheme}}/>
       {mine!=null&&<>
         <h3>Аватарка SiGame</h3>
@@ -159,8 +166,8 @@ export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,manag
       </>}
       {host&&g.phase==='board'&&<button disabled={busy||g.paused} onClick={()=>{if(confirm('Пропустить оставшиеся вопросы?'))send('final')}}>{next}</button>}
     </div>
-    {(host||g.isOwner)&&target&&<>
-      {tool&&<div className="si-quick si-people">
+    {(host||g.isOwner)&&<>
+      {tool&&target&&<div className="si-quick si-people">
         <select aria-label="Выбрать игрока" value={target.name} onChange={e=>pick(e.target.value)}>
           {players.map(p=><option key={p.index} value={p.name}>{p.name} · {p.score}</option>)}
         </select>
@@ -170,9 +177,9 @@ export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,manag
           </button>}
       </div>}
       <div className="si-controls">
-        {host&&g.phase!=='finished'&&<button disabled={busy} title={g.paused?'Продолжить':'Пауза'} aria-label={g.paused?'Продолжить':'Пауза'} onClick={()=>send('pause')}>{g.paused?<PlayIcon/>:<PauseIcon/>}</button>}
-        <button aria-pressed={tool==='score'} onClick={()=>setTool(tool==='score'?'':'score')}>Баллы</button>
-        {!g.ending&&g.phase!=='finished'&&<button aria-pressed={tool==='turn'} title="Передать ход" onClick={()=>setTool(tool==='turn'?'':'turn')}>Ход</button>}
+        {host&&g.phase!=='waiting'&&g.phase!=='finished'&&<button disabled={busy} title={g.paused?'Продолжить':'Пауза'} aria-label={g.paused?'Продолжить':'Пауза'} onClick={()=>send('pause')}>{g.paused?<PlayIcon/>:<PauseIcon/>}</button>}
+        <button disabled={!target} aria-pressed={tool==='score'} onClick={()=>setTool(tool==='score'?'':'score')}>Баллы</button>
+        {!g.ending&&g.phase!=='finished'&&<button disabled={!target} aria-pressed={tool==='turn'} title="Передать ход" onClick={()=>setTool(tool==='turn'?'':'turn')}>Ход</button>}
       </div>
     </>}
   </aside>

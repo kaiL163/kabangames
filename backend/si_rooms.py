@@ -36,6 +36,8 @@ def seats(room):
     for i,t in enumerate(slots):
         if t not in members:
             slots[i] = None
+    for player in room['players'].values():
+        player.setdefault('public_id',secrets.token_urlsafe(12))
     for t in si['accounts']:
         if t in members and t not in slots:
             slots[slots.index(None)] = t
@@ -53,7 +55,8 @@ def waiting(room, token):
         p = room['players'].get(t,{})
         result.append(dict(name=room['host_name'] if host else p['name'],
                            id=p.get('public_id'), bot=bool(p.get('bot')), host=host, me=t==token,
-                           connected=online(si,t), ready=host or bool(room['ready'].get(t))))
+                           connected=online(si,t), score=si.get('points',{}).get(t,0),
+                           chooser=t==si.get('first'), ready=host or bool(room['ready'].get(t))))
     return dict(seats=result, chat=si.get('chat',[]), portraitVersion=si.get('portrait_version',0))
 
 
@@ -123,7 +126,7 @@ def refresh(room):
             if t and pos not in g['positions'] and online(si,t):
                 name = room['host_name'] if t==room['host'] else room['players'][t]['name']
                 g['positions'].append(pos)
-                g['scores'][t] = dict(name=name,score=0)
+                g['scores'][t] = dict(name=name,score=si.get('points',{}).pop(t,0))
                 g['eligible'][t] = name
                 g['round'] += 1
     if not online(si,g['presenter']):
