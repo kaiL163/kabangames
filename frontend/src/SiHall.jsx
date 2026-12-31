@@ -4,7 +4,7 @@ import {useAccount} from './Account.jsx'
 import {useBindings} from './SiTiming.jsx'
 import {Portrait,Sidebar,usePortraits} from './SiPanel.jsx'
 import {ArrowRightStartOnRectangleIcon,ChatBubbleOvalLeftIcon,UserGroupIcon,ArrowsPointingOutIcon} from '@heroicons/react/24/solid'
-import {PackPicker,OpenSeat} from './SiGame.jsx'
+import {PackPicker,OpenSeat,reservation} from './SiGame.jsx'
 import {AdjustmentsHorizontalIcon,ArrowLeftIcon,LockClosedIcon,CubeIcon} from '@heroicons/react/24/solid'
 import './siHall.css'
 
@@ -157,7 +157,7 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
       </nav>
       <div className="si-round">Ведущий</div>
       <div className="si-host" data-offline={!presenter.connected}>
-        <Portrait images={images} seat="host"/><strong>{presenter.name}</strong>
+        <Portrait images={images} seat="host"/><strong>{presenter.name}{!presenter.connected?' · '+reservation(presenter.reservedSeconds):''}</strong>
       </div>
       <div className="si-hint">{!presenter.connected?'Ждём ведущего':!connected.length?'Ждём игроков':ready===connected.length?'Все готовы!':'Готовы '+ready+' из '+connected.length}</div>
       <img className="si-professor" src="/images/si-professor.png" alt=""/>
@@ -189,7 +189,7 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
         <Portrait images={images} seat={i}/>
         {p.chooser&&<span className="si-turn">Первый ход</span>}
         <strong title={p.name}>{p.name}{p.me?' · вы':''}</strong>
-        <b>{!p.connected?'Вышел':p.host?'Хост':p.ready?'Готов':'В комнате'}{p.score?' · '+p.score:''}</b>
+        <b>{!p.connected?reservation(p.reservedSeconds):p.host?'Хост':p.ready?'Готов':'В комнате'}{p.score?' · '+p.score:''}</b>
       </article>:<OpenSeat number={i+1} key={i}/>)}
     </section>
     <Sidebar {...{g,room,portraits,me,busy,tab,open,managePlayer,bindings,theme,setTheme}} send={dispatch}/>

@@ -70,6 +70,11 @@ async def save_rooms():
 async def autosave():
     while True:
         await asyncio.sleep(SAVE_INTERVAL)
+        async with lock:
+            now = time.time()
+            for code,room in list(rooms.items()):
+                if room.get('si'):
+                    expire_si(code,room,now)
         if rooms_dirty:
             await save_rooms()
 
@@ -86,6 +91,9 @@ async def load_rooms():
                 room.setdefault('video_room', secrets.token_hex(12))
                 room.setdefault('video_password', secrets.token_hex(12))
                 room['updated'] = now
+                if si:=room.get('si'):
+                    for t in si['left']:
+                        si.setdefault('left_at',{}).setdefault(t,time.time())
                 for token,player in room.get('players', {}).items():
                     player['seen'] = now if not room.get('si') or si_rooms.online(room['si'],token) else -100
                 if room.get('monopoly'):
@@ -291,6 +299,71 @@ def archive_scores(room):
             total['score'] += row['score']
         room[key] = None
 
+def release_si_player(room,target):
+    si = room['si']
+    if target==si['owner']:
+        si['owner'] = room['host']
+    slots = si_rooms.seats(room)
+    if game:=room.get('party'):
+        if 'positions' in game:
+            slots[0] = game['presenter']
+            for pos,t in zip(game['positions'],game['scores']):
+                slots[pos+1] = t
+    party.sigame.kick(room,target)
+    if room.get('party'):
+        game = room['party']
+        slots[0] = game['presenter']
+        for pos,t in zip(game.get('positions',[]),game['scores']):
+            slots[pos+1] = t
+    elif slots[0]==target:
+        si_rooms.move_presenter(room,room['host'])
+    if target in slots:
+        slots[slots.index(target)] = None
+    if target in si['left']:
+        si['left'].remove(target)
+    si.get('points',{}).pop(target,None)
+    if target in si.get('bots',[]):
+        si['bots'].remove(target)
+    si['accounts'].pop(target,None)
+    si.get('portraits',{}).pop(target,None)
+    si['portrait_version'] = si.get('portrait_version',0)+1
+    si['seen'].pop(target,None)
+    si.get('left_at',{}).pop(target,None)
+    room['players'].pop(target,None)
+    room['ready'].pop(target,None)
+    if si.get('first')==target:
+        si.pop('first')
+    mark_dirty()
+
+
+def expire_si(code,room,now):
+    si = room['si']
+    humans = [t for t in si['accounts'] if t not in si.get('bots',[])]
+    last = {t:si_rooms.last_seen(si,t) for t in humans}
+    if now-max(last.values(),default=si.get('vacant_since',0)) >= si_rooms.EMPTY_SECONDS:
+        del rooms[code]
+        mark_dirty()
+        return
+    expired = [t for t in humans if now-last[t] >= si_rooms.RESERVE_SECONDS]
+    if not expired:
+        return
+    # Keep the room settings until the empty-room timeout, without a live host credential.
+    if len(expired)==len(humans):
+        for t in list(room['players']):
+            release_si_player(room,t)
+        room.update(host=secrets.token_urlsafe(32),host_name='',host_client=None,host_avatar=None,
+                    host_camera_on=False,host_camera_id=secrets.token_hex(12),party=None,ready={},scores={})
+        room.update(video_room=secrets.token_hex(12),video_password=secrets.token_hex(12),reactions=[])
+        si.update(accounts={},owner=None,seen={},left=[],left_at={},seats=[None]*(si['capacity']+1),
+                  vacant_since=max(last.values()),portraits={},points={},chat=[])
+        mark_dirty()
+        return
+    if room['host'] in expired:
+        si_rooms.swap(room,max(last,key=last.get))
+    for t in expired:
+        release_si_player(room,t)
+
+
 def prune():
     if sandbox.active_room.get() is not None:
         return
@@ -304,6 +377,9 @@ def prune():
 def get_room(code):
     test = sandbox.active_room.get()
     room = (rooms if test is None else test.rooms).get(code.upper())
+    if test is None and room and room.get('si'):
+        expire_si(code.upper(),room,time.time())
+        room = rooms.get(code.upper())
     if room is None:
         raise HTTPException(404, 'Комната не найдена. Проверьте код.')
     return room
@@ -317,6 +393,10 @@ def authenticate(room, token):
         if token in si['left']:
             raise HTTPException(403, 'Подключение завершено. Войдите снова.')
         si['seen'][token] = time.time()
+        si.get('left_at',{}).pop(token,None)
+        if time.time()-si.get('heartbeat_saved',0)>=30:
+            si['heartbeat_saved'] = time.time()
+            mark_dirty()
         si_rooms.refresh(room)
         host = token == room['host']
         player = room['players'].get(token)
@@ -369,6 +449,10 @@ def new_room(token, name, game_id, client_id=None, avatar=None):
 async def si_list():
     async with lock:
         prune()
+        now = time.time()
+        for code,room in list(rooms.items()):
+            if room.get('si'):
+                expire_si(code,room,now)
         return dict(rooms=[si_rooms.summary(code,r) for code,r in reversed(rooms.items()) if r.get('si')],
                     defaults=party.sigame.HALL_TIMERS,limits=party.sigame.TIMER_LIMITS)
 
@@ -462,6 +546,13 @@ async def join(body: Join, request: Request):
             if account is not None and any(member[3] == account for member in monopoly.humans(room)):
                 raise HTTPException(409, 'Этот аккаунт уже в партии. Вернись с устройства, на котором вошёл.')
         token = secrets.token_urlsafe(32)
+        if (si:=room.get('si')) and 'vacant_since' in si:
+            si.pop('vacant_since')
+            si.update(owner=token,accounts={token:account},seen={token:time.time()})
+            si['seats'][0] = token
+            room.update(host=token,host_name=name,host_client=body.client_id,
+                        host_avatar=profile['avatar'] if profile else None,updated=time.monotonic())
+            return dict(code=body.code.upper(), token=token, host=True, name=name)
         room['players'][token] = {'name': name, 'client_id': body.client_id, 'seen': time.monotonic()}
         room['players'][token]['avatar'] = profile['avatar'] if profile else None
         if si := room.get('si'):
@@ -494,6 +585,13 @@ async def state(body: Credentials, request: Request):
         if test is None and si_game.get('id') == 'sigame' and version != si_game['round']:
             mark_dirty()
         if si := room.get('si'):
+            if si_game:
+                game = result['party']
+                game['presenterSeconds'] = si_rooms.remaining(si,si_game['presenter'])
+                for row in game['scores']:
+                    row['reservedSeconds'] = si_rooms.remaining(si,list(si_game['scores'])[row['index']])
+                for i in game.get('reserved',{}):
+                    game.setdefault('reservedSeconds',{})[i] = si_rooms.remaining(si,si['seats'][i+1])
             result['si'] = dict(si_rooms.summary(body.code,room),voice=si['voice'],
                                 timers=si['timers'] if not si_game else {})
             if not si_game:
@@ -735,33 +833,8 @@ async def manage_player(body: ManagePlayer):
                 si['owner'] = target
                 si_rooms.swap(room,target)
                 return {'ok':True}
-            if target==si['owner']:
-                si['owner'] = room['host']
-            slots = si_rooms.seats(room)
-            if game:=room.get('party'):
-                if 'positions' in game:
-                    slots[0] = game['presenter']
-                    for pos,t in zip(game['positions'],game['scores']):
-                        slots[pos+1] = t
-            party.sigame.kick(room,target)
-            if room.get('party'):
-                game = room['party']
-                slots[0] = game['presenter']
-                for pos,t in zip(game.get('positions',[]),game['scores']):
-                    slots[pos+1] = t
-            elif slots[0]==target:
-                si_rooms.move_presenter(room,room['host'])
-            if target in slots:
-                slots[slots.index(target)] = None
-            if target in si['left']:
-                si['left'].remove(target)
-            si.get('points',{}).pop(target,None)
-            if target in si.get('bots',[]):
-                si['bots'].remove(target)
-            si['accounts'].pop(target,None)
-            si.get('portraits',{}).pop(target,None)
-            si['portrait_version'] = si.get('portrait_version',0)+1
-            si['seen'].pop(target,None)
+            release_si_player(room,target)
+            return {'ok':True}
         if body.action == 'transfer':
             if (room.get('party') or {}).get('id') == 'sigame':
                 party.sigame.ensure_roles(room)
@@ -1468,6 +1541,21 @@ async def close_sandbox(test_id: str, request: Request, profile: admin.Admin):
         return {'ok': True}
 
 
+@app.post('/api/si/disconnect')
+async def si_disconnect(body: Credentials):
+    # A page may reload or another tab may still be open. The next poll cancels this soft disconnect.
+    async with lock:
+        room = get_room(body.code)
+        si = room.get('si')
+        if si and body.token in si['seen'] and body.token not in si.get('bots',[]):
+            si['seen'].pop(body.token)
+            si.setdefault('left_at',{})[body.token] = time.time()
+            if body.token in room['players']:
+                room['players'][body.token]['seen'] = -100
+            si_rooms.refresh(room)
+        return {'ok':True}
+
+
 @app.post('/api/leave')
 async def leave(body: Credentials, request: Request):
     async with lock:
@@ -1476,6 +1564,7 @@ async def leave(body: Credentials, request: Request):
         host = authenticate(room, body.token)
         if si := room.get('si'):
             si['left'].append(body.token)
+            si.setdefault('left_at',{})[body.token] = time.time()
             si['seen'].pop(body.token,None)
             if not host:
                 room['players'][body.token]['seen'] = -100

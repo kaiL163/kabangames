@@ -6,6 +6,20 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 
+RESERVE_SECONDS = 5 * 60
+EMPTY_SECONDS = 15 * 60
+
+
+def last_seen(si,token):
+    return si['seen'].get(token,si.get('left_at',{}).get(token,0))
+
+
+def remaining(si,token):
+    if online(si,token):
+        return 0
+    return max(0,RESERVE_SECONDS-int(time.time()-last_seen(si,token)))
+
+
 class Options(BaseModel):
     title: str = Field(default='', max_length=60)
     password: str = Field(default='', max_length=64)
@@ -55,7 +69,7 @@ def waiting(room, token):
         p = room['players'].get(t,{})
         result.append(dict(name=room['host_name'] if host else p['name'],
                            id=p.get('public_id'), bot=bool(p.get('bot')), host=host, me=t==token,
-                           connected=online(si,t), score=si.get('points',{}).get(t,0),
+                           connected=online(si,t), reservedSeconds=remaining(si,t), score=si.get('points',{}).get(t,0),
                            chooser=t==si.get('first'), ready=host or bool(room['ready'].get(t))))
     return dict(seats=result, chat=si.get('chat',[]), portraitVersion=si.get('portrait_version',0))
 
@@ -148,6 +162,7 @@ def enter(room, body, account, candidate):
         if (uid is not None and uid == account) or (uid is None and t == body.resume):
             if t in si['left']:
                 si['left'].remove(t)
+                si.get('left_at',{}).pop(t,None)
             si['seen'][t] = time.time()
             if t in room['players']:
                 room['players'][t]['seen'] = time.monotonic()

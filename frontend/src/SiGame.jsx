@@ -39,9 +39,13 @@ function Topic({topic,index}){
   return <strong ref={cell} title={topic}><Icon aria-hidden="true"/><span>{topic}</span></strong>
 }
 
-export function OpenSeat({number,reserved}){
+export function reservation(seconds){
+  return seconds?'Бронь '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):'Вышел'
+}
+
+export function OpenSeat({number,reserved,seconds}){
   return <article className="si-vacant">
-    <span>{number}</span><strong>{reserved||'Свободно'}</strong><b>{reserved?'Место занято':'Ожидание'}</b>
+    <span>{number}</span><strong>{reserved||'Свободно'}</strong><b>{reserved?reservation(seconds):'Ожидание'}</b>
   </article>
 }
 
@@ -144,7 +148,7 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
       {leave&&g.isOwner&&<button className="si-cam-live" onClick={()=>{if(confirm("Завершить игру для всех?"))back()}}>Завершить игру</button>}
       {camera?.enabled&&<button className="si-cam-live" onClick={()=>camera.setEnabled(false)}>Камера включена · выключить</button>}
       <div className="si-round">{g.ending?'Финал':'Раунд '+(g.board+1)}</div>
-      <div className="si-host"><Portrait images={portraits.images} seat="host" edit={host?edit:null}/><strong>{g.hostName}</strong></div>
+      <div className="si-host"><Portrait images={portraits.images} seat="host" edit={host?edit:null}/><strong>{g.hostName}{g.presenterSeconds?' · '+reservation(g.presenterSeconds):''}</strong></div>
       <div className="si-hint" aria-live="polite">{g.paused?'Игра на паузе':g.highlight!=null?'Вопрос за '+g.cells[g.highlight].price:!host&&!me?'Ты зритель':hint}</div>
       {host&&g.answer?<div className="si-private"><small>Правильный ответ</small><b>{g.answer}</b>
         {phase==='judge'&&g.reply&&<><small>{g.actor}</small><b>{g.reply}</b></>}
@@ -201,14 +205,14 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
       {g.paused?<div className="si-pause">Пауза</div>:controls&&<div className="si-actions si-bar">{controls}</div>}
       {error&&<p role="alert">{error}</p>}
     </section>
-    <section className="si-scores">{seats.map((p,i)=>!p?<OpenSeat key={i} number={i+1} reserved={g.reserved?.[i]}/>:<article key={i} data-offline={p.offline} className={(clock.stun(p)?'si-stunned ':'')+(p.me?'mine ':'')+((phase==='board'?p.chooser:phase==='judge'&&g.actorIndex===p.index)?'active':'')}>
+    <section className="si-scores">{seats.map((p,i)=>!p?<OpenSeat key={i} number={i+1} reserved={g.reserved?.[i]} seconds={g.reservedSeconds?.[i]}/>:<article key={i} data-offline={p.offline} className={(clock.stun(p)?'si-stunned ':'')+(p.me?'mine ':'')+((phase==='board'?p.chooser:phase==='judge'&&g.actorIndex===p.index)?'active':'')}>
       {p.bet==null?<Portrait images={portraits.images} seat={p.index} edit={p.me?edit:null}/>:<div className="si-submission">
         <p>{p.answer||'Нет ответа'} · {p.verdict==='yes'?'+':p.verdict==='no'?'−':'ставка '}{p.bet}</p>
         {phase==='review'&&host&&!p.verdict&&(p.answer?verdict(p.index):<button disabled={busy} onClick={()=>send('no',p.index)}>Засчитать пропуск</button>)}
       </div>}
       {clock.stun(p)>0&&<span className="si-stun-label">Фальстарт · {Math.ceil(clock.stun(p)/1000)} с</span>}
       {phase==='board'&&g.highlight==null&&p.chooser&&<span className="si-turn">Выбирает</span>}
-      <strong title={p.name}>{p.name}</strong><b>{p.offline?'Вышел · ':''}{p.score}</b>
+      <strong title={p.name}>{p.name}</strong><b>{p.offline?reservation(p.reservedSeconds)+' · ':''}{p.score}</b>
     </article>)}</section>
     <Sidebar {...{g,room,portraits,me,send,busy,rules,tab,open,next,managePlayer,bindings,theme,setTheme}}/>
   </main>

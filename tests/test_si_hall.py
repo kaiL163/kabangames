@@ -196,6 +196,58 @@ class HallTests(unittest.TestCase):
         self.assertIsNone(self.room['party'])
         self.assertTrue(self.post('state',**b)['si']['seats'][0]['me'])
 
+    def test_page_close_and_reload(self):
+        a = self.player('A')
+        self.post('si/disconnect',**a)
+        seat = self.post('state',**self.host)['si']['seats'][1]
+        self.assertFalse(seat['connected'])
+        self.assertIn(seat['reservedSeconds'],(299,300))
+        self.assertTrue(self.post('state',**a)['si']['seats'][1]['connected'])
+        self.post('si/disconnect',**a)
+        self.room['si']['left_at'][a['token']] -= 301
+        self.assertIsNone(self.post('state',**self.host)['si']['seats'][1])
+
+    def test_five_minute_reservation(self):
+        a,b = self.player('A'),self.player('B')
+        now = time.time()
+        si = self.room['si']
+        si['seen'][a['token']] = now-298
+        slots = self.post('state',**b)['si']['seats']
+        self.assertFalse(slots[1]['connected'])
+        self.assertIn(slots[1]['reservedSeconds'],(1,2))
+        si['seen'][a['token']] = now-300
+        slots = self.post('state',**b)['si']['seats']
+        self.assertIsNone(slots[1])
+        self.assertEqual(slots[2]['name'],'B')
+        self.assertEqual(self.client.post('/api/state',json=a).status_code,403)
+        self.player('A')
+
+    def test_empty_with_bots_and_password(self):
+        self.post('si/waiting',**self.host,add_bot=True)
+        self.post('leave',**self.host)
+        si = self.room['si']
+        si['left_at'][self.host['token']] = time.time()-301
+        self.client.get('/api/si/rooms')
+        self.assertEqual(si['accounts'],{})
+        self.assertEqual(self.client.post('/api/state',json=self.host).status_code,403)
+        self.assertEqual(self.client.post('/api/join',json=dict(code=self.code,name='N')).status_code,403)
+        new = self.post('join',code=self.code,name='N',password='private')
+        self.assertTrue(new['host'])
+        self.assertEqual(self.post('state',**new)['si']['seats'][0]['name'],'N')
+        self.post('leave',**new)
+        si['left_at'][new['token']] = time.time()-899
+        self.assertTrue(self.client.get('/api/si/rooms').json()['rooms'])
+        si['vacant_since'] -= 2
+        self.assertFalse(self.client.get('/api/si/rooms').json()['rooms'])
+
+    def test_expired_host_cannot_reclaim_seat(self):
+        a = self.player('A')
+        self.post('leave',**self.host)
+        self.room['si']['left_at'][self.host['token']] -= 301
+        self.assertTrue(self.post('state',**a)['is_host'])
+        self.assertEqual(self.room['si']['owner'],a['token'])
+        self.assertFalse(self.post('join',code=self.code,name='H',password='private',resume=self.host['token'])['host'])
+
     def test_timing(self):
         a,b = self.player('A'),self.player('B')
         q = dict(topic='T',price=100,question='Q',answer='A',think=0)
