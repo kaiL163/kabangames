@@ -1426,6 +1426,7 @@ if static.is_dir():
     @app.get('/account/login')
     @app.get('/account/register')
     @app.get('/profile')
+    @app.get('/sigame')
     @app.get('/monopoly')
     @app.get('/monopoly/profile')
     @app.get('/admin')

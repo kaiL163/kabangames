@@ -43,3 +43,41 @@
 .sh-setup>section>label,.sh-line{grid-template-columns:1fr}
 .sh-setup nav button{min-width:0;flex:1;padding-inline:5px}
 }
+
+.sh-hall{background:#121d80;padding:5px 2px 8px;gap:10px;font:500 19px/1.35 system-ui}
+.sh-hall .sh-tools,.sh-hall .sh-grid>*{background:#0b0f30;border-radius:16px}
+.sh-hall .sh-tools{gap:6px;padding:12px 30px 12px 14px}
+.sh-tools strong{white-space:nowrap;margin-right:clamp(8px,3vw,60px)}
+.sh-tools svg{width:24px;height:24px;display:block}
+.sh-tools a{padding:5px}
+.sh-tools button{border-radius:5px;padding:0 16px;height:45px;display:grid;place-items:center}
+.sh-tools input{height:46px;background:#060822;font-size:17px}
+.sh-tools input::placeholder{color:#d5ddf6}
+.sh-tools .sh-filter:not([aria-pressed=true]){background:transparent}
+.sh-tools .sh-random:disabled{opacity:.7}
+.sh-tools .sh-new{width:min(25vw,300px);text-transform:uppercase;font-size:clamp(17px,2vw,25px);text-shadow:0 1px 2px #041139}
+.sh-hall .sh-grid{gap:10px;grid-template-columns:41% minmax(0,1fr)}
+.sh-hall aside{padding:5px 3px;scrollbar-color:#a6b0ff transparent;scrollbar-width:thin}
+.sh-hall aside button{border-radius:8px;min-height:46px;padding:8px 14px}
+.sh-hall aside button:hover{background:#151e59}
+.sh-hall aside button[aria-pressed=true]{color:white;background:#2253c9}
+.sh-hall aside small{display:flex;align-items:center;gap:12px;font-size:14px;color:#c7d5ff}
+.sh-hall aside svg{width:17px;color:#ffbe61}
+.sh-hall aside p{padding:0 14px}
+.sh-hall article{align-items:start}
+.sh-hall article form{max-width:680px}
+.sh-hall article h2{margin-top:8px}
+.sh-hall .sh-setup{font:650 16px/1.4 system-ui;background:#191d60;padding:12px}
+.sh-hall .sh-setup h2{font-size:30px}
+.sh-hall .sh-setup label,.sh-hall .sh-line{background:#2859d6}
+.sh-hall .sh-setup :is(input:not([type=range]),select){background:#191d60}
+@media(max-width:740px){
+.sh-hall{font-size:16px}
+.sh-hall .sh-tools{padding:8px;gap:4px}
+.sh-tools strong{flex:1;margin:0;font-size:14px}
+.sh-tools button,.sh-tools a{padding:0 6px}
+.sh-tools svg{width:19px;height:19px}
+.sh-tools .sh-new{width:auto;font-size:14px}
+.sh-hall article:empty{display:none}
+.sh-hall .sh-setup{padding:6px;font-size:14px}
+}

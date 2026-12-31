@@ -27,6 +27,14 @@ class HallTests(unittest.TestCase):
         self.post('ready',**p)
         return p
 
+    @unittest.skipUnless((main.static / 'index.html').is_file(), 'Requires built frontend')
+    def test_hall_direct_navigation(self):
+        for path in ('/sigame', '/sigame?code=ABCD', '/sigame/'):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn('text/html', response.headers['content-type'])
+            self.assertEqual(response.content, (main.static / 'index.html').read_bytes())
+
     def test_return_and_privacy(self):
         a,b = self.player('A'),self.player('B')
         hall = self.client.get('/api/si/rooms').json()

@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react'
 import {Link,useSearchParams} from 'react-router-dom'
 import {useAccount} from './Account.jsx'
 import {PackPicker} from './SiGame.jsx'
+import {AdjustmentsHorizontalIcon,ArrowLeftIcon,LockClosedIcon,CubeIcon} from '@heroicons/react/24/solid'
 import './siHall.css'
 
 export const clocks={
@@ -57,7 +58,7 @@ function Setup({config,name,setName,create,close,error,busy}){
 export function SiHall({create,join,error,busy}){
   const {profile}=useAccount(),[params]=useSearchParams()
   const [config,load]=useState(null),[offline,fail]=useState(false),[setup,open]=useState(false)
-  const [query,search]=useState(''),[code,select]=useState(params.get('code')),[free,filter]=useState(false)
+  const [query,search]=useState(''),[code,select]=useState(params.get('code')?.toUpperCase()),[free,filter]=useState(false)
   const [nick,setName]=useState(null)
   const name=nick??profile?.nickname??''
   useEffect(()=>{
@@ -74,30 +75,40 @@ export function SiHall({create,join,error,busy}){
     const id=setInterval(refresh,4000)
     return ()=>{clearInterval(id);controller.abort()}
   },[])
-  const list=(config?.rooms||[]).filter(r=>(!free||(!r.locked&&!r.started&&r.count<r.capacity))&&[r.title,r.code,r.host].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
-  const room=list.find(r=>r.code===code)||(!code||query||free?list[0]:null)
+  const available=r=>!r.started&&!r.locked&&r.count<r.capacity
+  const list=(config?.rooms||[]).filter(r=>(!free||available(r))&&
+    [r.title,r.code,r.host].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a,b)=>a.title.localeCompare(b.title,'ru',{numeric:true}))
+  const choices=list.filter(available)
+  const room=code?list.find(r=>r.code===code):list.find(r=>localStorage.getItem('si-seat-'+r.code))
   const resume=room&&localStorage.getItem('si-seat-'+room.code)
-  return <main className="sh">
+  return <main className="sh sh-hall">
     {setup?<Setup {...{config,name,setName,create,error,busy}} close={()=>open(false)}/>:<>
-    <header><Link to="/">‹ На сайт</Link><strong>Игры ({list.length})</strong>
-      <input type="search" placeholder="Поиск комнат" value={query} onChange={e=>search(e.target.value)}/>
-      <button aria-pressed={free} onClick={()=>filter(!free)}>Свободные</button>
-      <button disabled={!config} onClick={()=>open(true)}>＋ Новая игра</button></header>
+    <header className="sh-tools">
+      <Link to="/" title="На сайт" aria-label="На сайт"><ArrowLeftIcon/></Link>
+      <strong>Игры ({list.length})</strong>
+      <input type="search" aria-label="Поиск комнат" placeholder="Поиск комнат" value={query} onChange={e=>search(e.target.value)}/>
+      <button className="sh-filter" aria-label="Только свободные комнаты без пароля" title="Только свободные комнаты без пароля" aria-pressed={free} onClick={()=>filter(!free)}><AdjustmentsHorizontalIcon/></button>
+      <button className="sh-random" aria-label="Случайная комната" title="Случайная свободная комната" disabled={!choices.length}
+        onClick={()=>select(choices[Math.floor(Math.random()*choices.length)].code)}><CubeIcon/></button>
+      <button className="sh-new" disabled={!config} onClick={()=>open(true)}>Новая игра</button>
+    </header>
     {offline&&<p>Список временно недоступен. Повторяем подключение…</p>}
     <div className="sh-grid">
-      <aside>{list.map(r=><button key={r.code} aria-pressed={r===room} onClick={()=>select(r.code)}>
-        <span>{r.title}</span><small>{r.locked?'🔒 ':''}{r.started?'В игре':r.count+' / '+r.capacity}</small>
+      <aside aria-label="Комнаты">{list.map(r=><button key={r.code} aria-pressed={r===room} onClick={()=>select(r.code)}>
+        <span>{r.title}</span><small>{r.started?'В игре':r.count>=r.capacity?'Занято':''}
+        {r.locked&&<LockClosedIcon title="Закрытая комната" aria-hidden={false}/>}</small>
       </button>)}{!list.length&&<p>{config?'Нет подходящих комнат':'Загрузка…'}</p>}</aside>
-      <article><img src="/images/si-professor.png" alt=""/>
+      <article aria-live="polite">
         {room?<form key={room.code} onSubmit={e=>{e.preventDefault();join(room.code,name||'Гость','sigame',e.currentTarget.elements.password?.value,resume)}}>
-          <small>{room.code} · {room.started?'Идёт игра':'Сбор игроков'}</small><h2>{room.title}</h2>
+          <small>{room.code} · {room.count} / {room.capacity} · {room.started?'Идёт игра':'Сбор игроков'}</small><h2>{room.title}</h2>
           <p>Хост · {room.host}<br/>Пакет · {room.pack}</p>
           <p>В комнате · {room.names.join(', ')||'пока никого'}</p>
           <Field label="Ваше имя" value={name} onChange={setName} maxLength={20} required={!resume&&!profile}/>
           {room.locked&&<label>Пароль<input type="password" name="password" maxLength={64} placeholder="При возврате можно пропустить"/></label>}
           {error&&<p role="alert">{error}</p>}
           <button className="sh-go" disabled={busy}>{resume?'Вернуться':'Войти'}</button>
-        </form>:<div><small>SiGame</small><h2>Битва умов</h2><p>{code?'Выберите доступную комнату или создайте новую игру.':'Создайте игру или найдите комнату по названию и коду.'}</p></div>}
+        </form>:code&&config&&!query&&!free?<p>Комната {code} недоступна.</p>:null}
       </article>
     </div></>}
   </main>
