@@ -1,0 +1,37 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>SiGame · Kaban Games</title>
+<style>
+*{box-sizing:border-box}
+body{--paper:#f8efd9;--ink:#18392f;--accent:#537960;--btn:#18392f;--text:#f8efd9;margin:0;background:#18392f;padding:clamp(7px,1vw,18px);height:100vh;display:grid;grid-template-rows:auto 1fr;gap:12px;color:var(--ink);font:700 clamp(16px,1.35vw,25px)/1.2 "Segoe UI",sans-serif}
+body.dark{--paper:#152536;--ink:#e5f1fb;--btn:#365c78;--accent:#91c7d7;background:#0b1420;--text:white}
+header,main{background:var(--paper);border-radius:16px;display:flex;align-items:center}
+header{padding:7px 12px;gap:12px}
+header img{height:2.4em}header strong{flex:1}
+button,input{font:inherit;border:2px solid var(--btn);border-radius:10px;padding:.65em 1em;color:var(--text);background:var(--btn);cursor:pointer}
+button:hover{filter:brightness(1.35)}button:active{transform:translateY(1px)}
+header button{font-size:.85em}
+main{position:relative;overflow:hidden;padding-left:9vw}
+main:before{content:'';position:absolute;inset:0;background:url(/images/si-town.png) center bottom/100% auto no-repeat;opacity:.29}
+main img{position:absolute;bottom:-2%;right:2%;width:min(48vw,79vh)}
+section{position:relative;width:min(37vw,620px);padding:2vw;background:var(--paper);border:2px solid var(--ink);border-radius:20px;box-shadow:0 6px 0 var(--ink)}
+h1{font:900 min(7vw,12vh)/1 "Arial Black",sans-serif;letter-spacing:-.06em;margin:0 0 .31em}
+small{color:var(--accent);letter-spacing:.14em}
+section>button{width:100%;text-transform:uppercase}
+form{display:flex;gap:8px;margin-top:12px}
+input{width:0;flex:1;background:transparent;color:inherit;cursor:text;text-transform:uppercase}
+input::placeholder{text-transform:none;color:inherit;opacity:.7}
+output{display:block;font-size:.84em;margin-top:12px}output:empty{display:none}
+</style>
+<body><header><img src="/images/si-professor.png" alt=""><strong>Kaban Games</strong><button onclick="window.dispatchEvent(new Event('profile'))">Профиль</button><button id="theme">Тема</button><button onclick="document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()">Во весь экран · F11</button></header>
+<main><img src="/images/si-professor.png" alt=""><section><small>БИТВА УМОВ</small><h1>SiGame</h1>
+<button onclick="openHall()">Список комнат</button>
+<form><input aria-label="Код комнаты" placeholder="Код комнаты" required pattern="[A-Za-z0-9]{4,10}" maxlength="10"><button>Войти</button></form>
+<output></output></section></main>
+<script>
+function openHall(detail=''){window.dispatchEvent(new CustomEvent('hall',{detail}))}
+function paint(){const dark=localStorage['kaban-theme']==='dark';document.body.classList.toggle('dark',dark);theme.textContent=dark?'☀ Светлая тема':'☾ Тёмная тема'}
+theme.onclick=()=>{localStorage['kaban-theme']=localStorage['kaban-theme']==='dark'?'light':'dark';window.dispatchEvent(new CustomEvent('palette',{detail:localStorage['kaban-theme']}));paint()}
+paint()
+document.querySelector('form').onsubmit=e=>{e.preventDefault();openHall(document.querySelector('input').value.toUpperCase())}
+if(location.search)document.querySelector('output').textContent='Не удалось открыть зал. Проверь подключение и попробуй снова.'
+</script></body></html>
+

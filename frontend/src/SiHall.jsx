@@ -66,7 +66,7 @@ export function SiHall({create,join,error,busy}){
   const [config,load]=useState(null),[offline,fail]=useState(false),[setup,open]=useState(false)
   const [query,search]=useState(''),[code,select]=useState(params.get('code')?.toUpperCase()),[free,filter]=useState(false)
   const [nick,setName]=useState(null)
-  const name=nick??profile?.nickname??''
+  const name=nick??profile?.nickname??(import.meta.env.MODE==='desktop'?localStorage.getItem('si-local-name')||'':'')
   useEffect(()=>{
     const controller=new AbortController()
     async function refresh(){
@@ -91,7 +91,7 @@ export function SiHall({create,join,error,busy}){
   return <main className={'sh sh-hall'+(winter&&!setup?' winter-hall':'')}>
     {setup?<Setup {...{config,name,setName,create,error,busy}} close={()=>open(false)}/>:<>
     <header className="sh-tools">
-      <Link to="/" title="На сайт" aria-label="На сайт"><ArrowLeftIcon/></Link>
+      <Link to="/" title={import.meta.env.MODE==='desktop'?'В меню':'На сайт'} aria-label={import.meta.env.MODE==='desktop'?'В меню':'На сайт'}><ArrowLeftIcon/></Link>
       <strong>Игры ({list.length})</strong>
       <input type="search" aria-label="Поиск комнат" placeholder="Поиск комнат" value={query} onChange={e=>search(e.target.value)}/>
       <ThemeToggle/>

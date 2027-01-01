@@ -1106,10 +1106,33 @@ async def si_waiting(body: SIWaitingAction):
         return {'ok':True}
 
 
-class SIPortraits(Credentials):
+class SIAvatar(BaseModel):
+    avatar: str = Field(default='', max_length=32768, pattern=r'^(|si-[0-5]|brand|detective|domination|hat|bunker|monopoly|boss|codenames|data:image/jpeg;base64,/9j/[A-Za-z0-9+/]+={0,2})$')
+
+
+@app.get('/api/account/si-portrait')
+async def get_si_portrait(request: Request):
+    if not await accounts.current_profile(request):
+        raise HTTPException(401, 'Войдите в аккаунт')
+    avatar = await accounts.database(request).fetchval(
+        'SELECT sigame_avatar FROM accounts WHERE id = $1', request.state.account_id)
+    return {'avatar': avatar or ''}
+
+
+@app.post('/api/account/si-portrait')
+async def save_si_portrait(body: SIAvatar, request: Request):
+    accounts.require_same_origin(request)
+    if not await accounts.current_profile(request):
+        raise HTTPException(401, 'Войдите в аккаунт')
+    await accounts.database(request).execute(
+        'UPDATE accounts SET sigame_avatar = $1 WHERE id = $2', body.avatar, request.state.account_id)
+    return {'avatar': body.avatar}
+
+
+class SIPortraits(Credentials, SIAvatar):
     instance: str = Field(max_length=40)
     mode: Literal['read', 'join', 'save'] = 'read'
-    avatar: str = Field(default='', max_length=32768, pattern=r'^(|si-[0-5]|brand|detective|domination|hat|bunker|monopoly|boss|codenames|data:image/jpeg;base64,/9j/[A-Za-z0-9+/]+={0,2})$')
+
 
 
 @app.post('/api/party/portraits')

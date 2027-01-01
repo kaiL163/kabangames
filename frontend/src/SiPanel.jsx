@@ -4,8 +4,8 @@ import {ChatBubbleOvalLeftIcon,UserGroupIcon,InformationCircleIcon,Cog6ToothIcon
 import CameraStrip,{CameraContext,CameraTile} from './CameraStrip.jsx'
 import {useAccount} from './Account.jsx'
 
-const guestKey='kaban-sigame-avatar'
-const presets=['Профессор','Философ','Сыщик','Дипломат','Космонавт','Лётчик']
+export const guestKey='kaban-sigame-avatar'
+export const presets=['Профессор','Философ','Сыщик','Дипломат','Космонавт','Лётчик']
 
 function Boar({id}){
   return <span className="si-boar" role="img" aria-label={presets[id]}
@@ -32,7 +32,7 @@ export function Portrait({images,seat,edit}){
   return edit?<button className="si-photo" onClick={edit} title="Сменить аватарку SiGame" aria-label="Сменить аватарку SiGame">{picture}<CameraIcon/></button>:<div className="si-photo">{picture}</div>
 }
 
-async function thumbnail(file){
+export async function thumbnail(file){
   if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10*1024*1024)
     throw Error('Выбери PNG, JPEG или WebP до 10 МБ')
   const pic=await createImageBitmap(file)
