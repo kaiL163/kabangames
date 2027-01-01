@@ -1,3 +1,4 @@
+import {useTheme} from './Theme.jsx'
 import React,{useEffect,useMemo,useState} from 'react'
 
 const defaults={buzz:'Space',pass:'KeyP'}
@@ -107,11 +108,27 @@ const fields=[
   ['penalty','Фальстарт',[1,2,3,4,5,6,7,8,9,10]]
 ]
 
+export function useSiTheme(){
+  const [site]=useTheme()
+  const [choices,setChoices]=useState(()=>{
+    try{
+      return {light:localStorage.getItem('si-theme-light')||'site',dark:localStorage.getItem('si-theme-dark')||'site'}
+    }catch{return {}}
+  })
+  const theme=choices[site]||'site'
+  const palette=theme==='site'?(site==='dark'?'night':'classic'):theme
+  function setTheme(value){
+    setChoices(prev=>({...prev,[site]:value}))
+    try{localStorage.setItem('si-theme-'+site,value)}catch{}
+  }
+  return {theme,palette,setTheme}
+}
+
 export function TimingSettings({g,bindings,send,busy,theme,setTheme}){
   const {keys,capture,record,warning}=bindings
   return <section className="si-timing-settings">
-    <label>Тема<select value={theme} onChange={e=>{setTheme(e.target.value);try{localStorage.setItem('si-theme',e.target.value)}catch{}}}>
-      <option value="classic">Классика</option><option value="blue">Индиго</option><option value="night">Ночь</option>
+    <label>Тема<select value={theme} onChange={e=>setTheme(e.target.value)}>
+      <option value="site">Как на сайте</option><option value="classic">Классика</option><option value="blue">Индиго</option><option value="night">Ночь</option>
     </select></label>
     <label>Режим<select value={g.timers.written} disabled={busy||!(g.isOwner||g.isPresenter)} onChange={e=>send('timer','written:'+e.target.value)}>
       <option value="0">Устный</option><option value="1">Письменный</option>

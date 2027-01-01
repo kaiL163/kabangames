@@ -1,4 +1,4 @@
-import {TimeBar,useGameClock,useBindings,keyName} from './SiTiming.jsx'
+import {useSiTheme,TimeBar,useGameClock,useBindings,keyName} from './SiTiming.jsx'
 import {GlobeAltIcon,MusicalNoteIcon,FilmIcon,TrophyIcon,BookOpenIcon,CalculatorIcon,BeakerIcon,StarIcon,SunIcon,MapIcon,CakeIcon,LanguageIcon,PuzzlePieceIcon,AcademicCapIcon,FireIcon} from '@heroicons/react/24/solid'
 import {ArrowRightStartOnRectangleIcon,ChatBubbleOvalLeftIcon,ArrowsPointingOutIcon,ArrowsPointingInIcon} from '@heroicons/react/24/solid'
 import {CameraContext} from './CameraStrip.jsx'
@@ -92,7 +92,7 @@ export default function SiGame(props){
 
 function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
   const camera=React.useContext(CameraContext)
-  const [theme,setTheme]=useState(()=>{try{return localStorage.getItem('si-theme')||'classic'}catch{return 'classic'}})
+  const {theme,palette,setTheme}=useSiTheme()
   const [tab,open]=useState('')
   const [full,setFull]=useState(false)
   const portraits=usePortraits(g,room,api)
@@ -137,7 +137,7 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
   </>):phase==='judge'&&host?(g.written&&!g.reply?<strong>Ждём ответ игрока</strong>:verdict()):phase==='result'&&host?<button disabled={busy} onClick={()=>act('next',{})}>Дальше</button>:
     ['board','result','judge'].includes(phase)&&me?complaints:null
   const exit=leave||(()=>{if(!g.isOwner||phase==='finished'||confirm('Остановить игру для всех?'))back()})
-  return <main className="si" data-si-theme={theme}>
+  return <main className="si" data-si-theme={palette}>
     <aside className="si-left">
       <nav>
         <button onClick={exit} aria-label={leave?"Выйти из комнаты":"В лобби"} title={leave?"Выйти из комнаты":"В лобби"}><ArrowRightStartOnRectangleIcon/></button>

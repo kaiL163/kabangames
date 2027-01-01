@@ -1,7 +1,8 @@
+import {ThemeToggle} from './Theme.jsx'
 import React,{useEffect,useState} from 'react'
 import {Link,useSearchParams} from 'react-router-dom'
 import {useAccount} from './Account.jsx'
-import {useBindings} from './SiTiming.jsx'
+import {useBindings,useSiTheme} from './SiTiming.jsx'
 import {SeatPortrait,Sidebar,usePortraits} from './SiPanel.jsx'
 import {ArrowRightStartOnRectangleIcon,ChatBubbleOvalLeftIcon,UserGroupIcon,ArrowsPointingOutIcon} from '@heroicons/react/24/solid'
 import {PackPicker,OpenSeat,reservation} from './SiGame.jsx'
@@ -93,6 +94,7 @@ export function SiHall({create,join,error,busy}){
       <Link to="/" title="На сайт" aria-label="На сайт"><ArrowLeftIcon/></Link>
       <strong>Игры ({list.length})</strong>
       <input type="search" aria-label="Поиск комнат" placeholder="Поиск комнат" value={query} onChange={e=>search(e.target.value)}/>
+      <ThemeToggle/>
       <button className="sh-filter" aria-label="Только свободные комнаты без пароля" title="Только свободные комнаты без пароля" aria-pressed={free} onClick={()=>filter(!free)}><AdjustmentsHorizontalIcon/></button>
       <button className="sh-random" aria-label="Случайная комната" title="Случайная свободная комната" disabled={!choices.length}
         onClick={()=>select(choices[Math.floor(Math.random()*choices.length)].code)}><CubeIcon/></button>
@@ -129,7 +131,7 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
   const connected=si.seats.filter(p=>p?.connected&&!p.host)
   const ready=connected.filter(p=>p.ready).length
   const invite=location.origin+'/sigame?code='+room.code
-  const [theme,setTheme]=useState(()=>localStorage.getItem('si-theme')||'classic')
+  const {theme,palette,setTheme}=useSiTheme()
   const {images}=portraits
   const scores=players.flatMap((p,index)=>p?[{...p,index,owner:p.host,publicId:p.id,offline:!p.connected}]:[])
   const g={...si,phase:'waiting',isPresenter:presenter.me,isOwner:data.is_host,hostName:presenter.name,
@@ -148,7 +150,7 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
     try{await navigator.clipboard.writeText(invite);mark(true);setTimeout(()=>mark(false),2000)}
     catch{window.prompt('Ссылка на комнату',invite)}
   }
-  return <main className="si si-wait" data-si-theme={theme}>
+  return <main className="si si-wait" data-si-theme={palette}>
     <aside className="si-left">
       <nav>
         <button onClick={leave} aria-label="Выйти" title="Выйти"><ArrowRightStartOnRectangleIcon/></button>

@@ -301,3 +301,20 @@ body:has(.si) .reaction-dock,body:has(.si) .network-status.is-online{display:non
 }
 .si .si-video .player-camera,.si .si-video .player-camera iframe{display:block;width:100%;height:100%;aspect-ratio:auto;max-height:none;max-width:none;border:0;border-radius:6px;margin:0}
 .si .si-video .camera-tile-actions button{background:#10251ee6;color:white;padding:2px}
+
+.si[data-si-theme=night]{color-scheme:dark;--card:#1b3045}
+.si[data-si-theme=night] :is(.si-host,.si-hint,.si-round,.si-heading span,.si-turn,.si-scores article>b,.si-controls button,.si-side nav button,.si-quick select,.si-quick>button,.si-timing-settings select,.si-left nav .sw-full,.si-bar button:not(.hit,.miss,.pass)){
+  background-color:#24425e;color:#edf6ff;border-color:#456680
+}
+.si[data-si-theme=night] :is(.si-log,.si-private,.si-host,.si-scores article,.si-content,.si-side form,.si-left nav button){border-color:#456680}
+.si[data-si-theme=night] :is(.si-side nav,.si-controls) button[aria-pressed=true]{background:#25715e;color:white}
+.si[data-si-theme=night] .si-row :is(strong,button:not(.si-selected)){background:#203953;color:#eaf4ff}
+.si[data-si-theme=night] .si-row button:not(.si-selected):enabled:hover{background:#33658b}
+.si[data-si-theme=night] .si-grid{background:#0a1422}
+.si[data-si-theme=night] .si-side form input,.si[data-si-theme=night] .si-question input{background:#0d1927;color:#eaf4ff}
+.si[data-si-theme=night] input::placeholder{color:#9cb2c9}
+.si[data-si-theme=night] .si-side .si-log[role=log] p{background:#213448}
+.si[data-si-theme=night] .si-bar :is(.hit,.miss,.pass){color:white}
+.si[data-si-theme=night] .si-settings .camera-publisher{background:#203953;color:#eaf4ff}
+.si[data-si-theme=night] .si-scores article.active{border-color:#69d897}
+.si[data-si-theme=night] .si-scores article.mine{border-color:#eabb5d}

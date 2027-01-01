@@ -81,3 +81,28 @@
 .sh-hall article:empty{display:none}
 .sh-hall .sh-setup{padding:6px;font-size:14px}
 }
+
+/* Keep the winter illustration visible through a night tint. */
+:root[data-theme=dark] .sh.sh-hall{background:#0b1420;color:#e5f1fb;--line:#364c65;--ink:#e5f1fb}
+:root[data-theme=dark] .sh-hall .sh-tools,
+:root[data-theme=dark] .sh-hall .sh-grid>*,
+:root[data-theme=dark] .sh-hall .sh-setup{background-color:#142436;color:#e5f1fb;border-color:#354960;box-shadow:none}
+:root[data-theme=dark] .sh-hall.winter-hall .sh-tools a,
+:root[data-theme=dark] .sh-hall.winter-hall aside button small,
+:root[data-theme=dark] .sh-hall :is(p,small,h2,a,button),
+:root[data-theme=dark] .sh-hall .sh-tools .sh-filter:not([aria-pressed=true]){color:#e5f1fb}
+:root[data-theme=dark] .sh-hall :is(input:not([type=range]),select){background:#0e1928;color:#f0f7ff;border-color:#49627a}
+:root[data-theme=dark] .sh-hall input::placeholder{color:#afc2d6}
+:root[data-theme=dark] .sh-hall .sh-setup :is(label,.sh-line){background:#22384f}
+:root[data-theme=dark] .sh-hall .sh-setup button[aria-pressed=true]{color:#102239}
+:root[data-theme=dark] .sh-hall .sh-tools button:not(.sh-filter),:root[data-theme=dark] .sh-hall aside button[aria-pressed=true],:root[data-theme=dark] .sh-hall button.sh-filter[aria-pressed=true]{background:#28577c;color:#fff}
+:root[data-theme=dark] .sh-hall.winter-hall .sh-grid:before{background:#142436}
+:root[data-theme=dark] .sh-hall.winter-hall .sh-grid:after{filter:none;background-image:linear-gradient(#142436 0%,#0b203aaa 38%,#071e3573),url(/images/winter-hall.png)}
+:root[data-theme=dark] .sh-hall.winter-hall .sh-grid aside{background:transparent}
+:root[data-theme=dark] .sh-hall.winter-hall .sh-grid article{background-image:linear-gradient(#0b203aaa,#071e35a8),url(/images/winter-hall.png)}
+:root[data-theme=dark] .sh-hall.winter-hall aside :is(button:not([aria-pressed=true]),p),:root[data-theme=dark] .sh-hall.winter-hall article form{background:#112236eb;color:#ecf5ff}
+:root[data-theme=dark] .sh-hall.winter-hall aside button:not([aria-pressed=true]):hover{background:#264460}
+:root[data-theme=dark] .sh-hall.winter-hall .sh-go{background:#287458}
+:root[data-theme=dark] .sh-hall [role=alert]{color:#ffb2a1}
+.sh-hall .sh-tools .theme-toggle{width:44px;padding:0;flex:none}
+@media(max-width:740px){.sh-hall .sh-tools .theme-toggle{width:28px}}
