@@ -11,16 +11,73 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("SiGame")]
 [assembly: AssemblyCompany("Kaban Games")]
 [assembly: AssemblyProduct("Kaban Games • SiGame")]
-[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
 
 partial class Client : Form {
     const string OriginUrl = "https://games.kaban4ik.xyz";
     const string MenuUrl=OriginUrl+"/";
     readonly WebView2 web=new WebView2();
     bool full;
-    Rectangle before;
-    FormWindowState state;
-
+    readonly Panel surface=new Panel { Dock=DockStyle.Fill,BackColor=Color.Black };
+    string resolution="auto";
+    bool preferred=true;
+    static readonly string SettingsFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Kaban Games","SiGame","display.txt");
+    string DisplayValue(){return (preferred?"full:":"window:")+resolution;}
+    Size TargetSize(){
+        if(resolution=="auto")return Size.Empty;
+        var parts=resolution.Split('x');
+        return new Size(int.Parse(parts[0]),int.Parse(parts[1]));
+    }
+    void LayoutGame(){
+        if(surface.Width<1||surface.Height<1)return;
+        var wanted=TargetSize();
+        var area=surface.ClientRectangle;
+        double zoom=1;
+        if(!wanted.IsEmpty){
+            double factor=Math.Min((double)area.Width/wanted.Width,(double)area.Height/wanted.Height);
+            if(full){
+                int w=(int)Math.Round(factor*wanted.Width),h=(int)Math.Round(factor*wanted.Height);
+                area=new Rectangle((area.Width-w)/2,(area.Height-h)/2,w,h);
+            }
+            using(var g=CreateGraphics())zoom=Math.Max(.25,Math.Min(5,factor*96/g.DpiX));
+        }
+        web.Bounds=area;
+        if(web.CoreWebView2!=null&&Math.Abs(web.ZoomFactor-zoom)>.001)web.ZoomFactor=zoom;
+    }
+    void ApplyDisplay(bool on){
+        var screen=Screen.FromControl(this);
+        full=on;
+        WindowState=FormWindowState.Normal;
+        FormBorderStyle=on?FormBorderStyle.None:FormBorderStyle.Sizable;
+        if(on)Bounds=screen.Bounds;
+        else{
+            var work=screen.WorkingArea;
+            var size=TargetSize();
+            if(size.IsEmpty)size=new Size(1180,720);
+            double scale=Math.Min(1,Math.Min((work.Width-Width+ClientSize.Width)/(double)size.Width,(work.Height-Height+ClientSize.Height)/(double)size.Height));
+            ClientSize=new Size((int)(scale*size.Width),(int)(scale*size.Height));
+            Location=new Point(work.Left+(work.Width-Width)/2,work.Top+(work.Height-Height)/2);
+        }
+        LayoutGame();
+    }
+    void SetDisplay(string value,bool save){
+        if(!System.Text.RegularExpressions.Regex.IsMatch(value,@"\A(full|window):(auto|960x540|1024x576|1280x720|1366x768|1440x900|1600x900|1920x1080|1920x1200|2560x1440|3440x1440|3840x2160)\z"))return;
+        preferred=value.StartsWith("full:");
+        resolution=value.Split(':')[1];
+        ApplyDisplay(preferred);
+        if(save){
+            try{
+                Directory.CreateDirectory(Path.GetDirectoryName(SettingsFile));
+                File.WriteAllText(SettingsFile,DisplayValue());
+            }catch(IOException){MessageBox.Show("Не удалось сохранить режим экрана");}
+            web.CoreWebView2.PostWebMessageAsString("display:"+DisplayValue());
+        }
+    }
+    void ConfigureDisplay(){
+        string value="full:auto";
+        try{if(File.Exists(SettingsFile))value=File.ReadAllText(SettingsFile);}catch(IOException){}
+        SetDisplay(value,false);
+    }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
@@ -38,35 +95,18 @@ partial class Client : Form {
         StartPosition=FormStartPosition.CenterScreen;
         MinimumSize=new Size(850,540);
         ClientSize=new Size(1180,720);
-        WindowState=FormWindowState.Maximized;
-        Controls.Add(web);
-        web.Dock=DockStyle.Fill;
+        Controls.Add(surface);
+        surface.Controls.Add(web);
+        surface.Resize+=delegate{LayoutGame();};
         web.DefaultBackgroundColor=Color.FromArgb(24,57,47);
-        Shown+=delegate{Open();};
+        Shown+=delegate{ConfigureDisplay();Open();};
         KeyPreview=true;
         KeyDown+=(s,e)=>{if(!web.ContainsFocus)e.Handled=Shortcut(e.KeyCode);};
     }
     bool Shortcut(Keys k){
-        if(k==Keys.F11){Fullscreen(!full);return true;}
+        if(k==Keys.F11){SetDisplay((full?"window:":"full:")+resolution,true);return true;}
         if(k==Keys.F5){if(web.CoreWebView2!=null)web.Reload();return true;}
         return false;
-    }
-    void Fullscreen(bool on){
-        if(full==on)return;
-        full=on;
-        if(on){
-            state=WindowState;
-            before=state==FormWindowState.Normal?Bounds:RestoreBounds;
-            var bounds=Screen.FromControl(this).Bounds;
-            WindowState=FormWindowState.Normal;
-            FormBorderStyle=FormBorderStyle.None;
-            Bounds=bounds;
-        }else{
-            FormBorderStyle=FormBorderStyle.Sizable;
-            Bounds=before;
-            WindowState=state;
-        }
-
     }
     static bool Trusted(string url){
         Uri u;
@@ -115,7 +155,17 @@ partial class Client : Form {
                 core.Settings.AreHostObjectsAllowed=false;
                 core.NavigationStarting+=(s,e)=>{if(!Trusted(e.Uri)){e.Cancel=true;External(e.Uri);}};
                 core.NewWindowRequested+=(s,e)=>{e.Handled=true;if(e.IsUserInitiated)External(e.Uri);};
-                core.ContainsFullScreenElementChanged+=delegate{Fullscreen(core.ContainsFullScreenElement);};
+                core.Settings.IsZoomControlEnabled=false;
+                LayoutGame();
+                core.ContainsFullScreenElementChanged+=delegate{ApplyDisplay(core.ContainsFullScreenElement||preferred);};
+                core.WebMessageReceived+=(s,e)=>{
+                    if(e.Source!=MenuUrl&&e.Source!=OriginUrl+"/desktop-menu.html")return;
+                    string msg;
+                    try{msg=e.TryGetWebMessageAsString();}catch(ArgumentException){return;}
+                    if(msg=="exit")BeginInvoke(new Action(Close));
+                    else if(msg=="display")core.PostWebMessageAsString("display:"+DisplayValue());
+                    else if(msg!=null)BeginInvoke(new Action(()=>SetDisplay(msg,true)));
+                };
                 web.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.F11||e.KeyCode==Keys.F5){e.Handled=true;BeginInvoke(new Action(()=>Shortcut(e.KeyCode)));}};
                 core.NavigationCompleted+=async delegate{
                     if(readyEvent==null)return;

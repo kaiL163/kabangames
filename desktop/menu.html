@@ -1,37 +1,68 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><title>SiGame · Kaban Games</title>
+﻿<!doctype html><html lang="ru"><meta charset="utf-8"><title>SiGame · Kaban Games</title>
 <style>
-*{box-sizing:border-box}
-body{--paper:#f8efd9;--ink:#18392f;--accent:#537960;--btn:#18392f;--text:#f8efd9;margin:0;background:#18392f;padding:clamp(7px,1vw,18px);height:100vh;display:grid;grid-template-rows:auto 1fr;gap:12px;color:var(--ink);font:700 clamp(16px,1.35vw,25px)/1.2 "Segoe UI",sans-serif}
-body.dark{--paper:#152536;--ink:#e5f1fb;--btn:#365c78;--accent:#91c7d7;background:#0b1420;--text:white}
-header,main{background:var(--paper);border-radius:16px;display:flex;align-items:center}
-header{padding:7px 12px;gap:12px}
-header img{height:2.4em}header strong{flex:1}
-button,input{font:inherit;border:2px solid var(--btn);border-radius:10px;padding:.65em 1em;color:var(--text);background:var(--btn);cursor:pointer}
-button:hover{filter:brightness(1.35)}button:active{transform:translateY(1px)}
-header button{font-size:.85em}
-main{position:relative;overflow:hidden;padding-left:9vw}
-main:before{content:'';position:absolute;inset:0;background:url(/images/si-town.png) center bottom/100% auto no-repeat;opacity:.29}
-main img{position:absolute;bottom:-2%;right:2%;width:min(48vw,79vh)}
-section{position:relative;width:min(37vw,620px);padding:2vw;background:var(--paper);border:2px solid var(--ink);border-radius:20px;box-shadow:0 6px 0 var(--ink)}
-h1{font:900 min(7vw,12vh)/1 "Arial Black",sans-serif;letter-spacing:-.06em;margin:0 0 .31em}
-small{color:var(--accent);letter-spacing:.14em}
-section>button{width:100%;text-transform:uppercase}
-form{display:flex;gap:8px;margin-top:12px}
-input{width:0;flex:1;background:transparent;color:inherit;cursor:text;text-transform:uppercase}
-input::placeholder{text-transform:none;color:inherit;opacity:.7}
-output{display:block;font-size:.84em;margin-top:12px}output:empty{display:none}
+*{box-sizing:border-box}body{--paper:#f8efd9;--ink:#18392f;--accent:#537960;--btn:#18392f;--text:#fff6de;margin:0;background:var(--btn);height:100vh;padding:1vmin;color:var(--ink);font:700 clamp(15px,2.4vmin,30px)/1.2 "Segoe UI",sans-serif}
+body.dark{--paper:#152536;--ink:#e5f1fb;--btn:#365c78;--accent:#91c7d7;--text:white;background:#0b1420}
+main{position:relative;background:var(--paper);height:100%;border-radius:2vmin;overflow:hidden;padding-left:9vw;display:flex;align-items:center}
+main:before{content:'';position:absolute;inset:0;background:url(/images/si-town.png) center bottom/100% auto no-repeat;opacity:.24}
+main img{position:absolute;bottom:-3%;right:1%;width:min(54vw,93vh)}
+section{position:relative;width:min(34vw,58vh)}
+small{color:var(--accent);letter-spacing:.21em;font-weight:900}
+h1{font:900 min(8.6vw,14vh)/1 "Arial Black","Segoe UI",sans-serif;letter-spacing:-.07em;margin:.07em 0 .36em}
+nav,form{display:grid;gap:1.55vh}
+button,select,input{font:inherit;border:2px solid var(--ink);border-radius:1.5vmin;background:var(--paper);color:var(--ink);cursor:pointer;padding:.65em 1em;text-align:left;min-width:0}
+button{display:flex;align-items:center;gap:.9em;transition:transform .15s,background .15s}
+button:hover,button:focus-visible{transform:translateX(.45em);background:var(--accent);color:white}
+.primary{color:var(--text);background:var(--btn);font-size:1.18em;box-shadow:0 .4vmin 0 var(--accent)}
+svg{width:1.2em;height:1.2em;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+footer{position:absolute;bottom:2.6vh;left:2vw;font-size:.7em;letter-spacing:.15em}
+dialog{background:var(--paper);color:var(--ink);border:2px solid;border-radius:20px;padding:4vmin;width:min(490px,80vw);max-height:96vh}
+dialog::backdrop{background:#071d20aa}h2{margin:0 0 .3em}label{display:grid;gap:.3em}
+dialog button{justify-content:center}dialog button:hover{transform:none}
+p{margin:0;font-size:.8em;font-weight:500}
 </style>
-<body><header><img src="/images/si-professor.png" alt=""><strong>Kaban Games</strong><button onclick="window.dispatchEvent(new Event('profile'))">Профиль</button><button id="theme">Тема</button><button onclick="document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()">Во весь экран · F11</button></header>
-<main><img src="/images/si-professor.png" alt=""><section><small>БИТВА УМОВ</small><h1>SiGame</h1>
-<button onclick="openHall()">Список комнат</button>
-<form><input aria-label="Код комнаты" placeholder="Код комнаты" required pattern="[A-Za-z0-9]{4,10}" maxlength="10"><button>Войти</button></form>
-<output></output></section></main>
+<body><main><img src="/images/si-professor.png" alt=""><section>
+<small>KABAN GAMES</small><h1>SiGame</h1>
+<nav>
+<button class="primary" onclick="openHall()"><svg viewBox="0 0 24 24"><path d="M6 3L21 12L6 21Z" fill="currentColor"/></svg>Играть</button>
+<button onclick="join.showModal()"><svg viewBox="0 0 24 24"><path d="M10 4H3V20H10M8 12H22M18 8L22 12L18 16"/></svg>Войти по коду</button>
+<button onclick="dispatchEvent(new Event('profile'))"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21Q4 14 12 14T20 21Z"/></svg>Профиль</button>
+<button onclick="settings.showModal();send('display')"><svg viewBox="0 0 24 24"><path d="M3 6H21M3 12H21M3 18H21M8 4V8M16 10V14M8 16V20"/></svg>Настройки</button>
+<button onclick="send('exit')"><svg viewBox="0 0 24 24"><path d="M12 2V11M6 5A9 9 0 1 0 18 5"/></svg>Выход</button>
+</nav></section><footer>F11 · РЕЖИМ ЭКРАНА</footer></main>
+<dialog id="join"><form><h2>Вход в комнату</h2><input placeholder="Код комнаты" autofocus required pattern="[A-Za-z0-9]{4,10}" maxlength="10"><button class="primary">Войти</button><button type="button" onclick="join.close()">Назад</button></form></dialog>
+<dialog id="settings"><form><h2>Настройки</h2>
+<label>Режим экрана<select id="mode"><option value="full">Полноэкранный</option><option value="window">Оконный</option></select></label>
+<label>Разрешение игры<select id="size"></select></label>
+<p>В полноэкранном режиме меняется масштаб игры. Разрешение Windows сохраняется.</p>
+<label>Тема<select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+<button class="primary">Применить</button><button type="button" onclick="settings.close()">Назад</button>
+</form></dialog>
 <script>
-function openHall(detail=''){window.dispatchEvent(new CustomEvent('hall',{detail}))}
-function paint(){const dark=localStorage['kaban-theme']==='dark';document.body.classList.toggle('dark',dark);theme.textContent=dark?'☀ Светлая тема':'☾ Тёмная тема'}
-theme.onclick=()=>{localStorage['kaban-theme']=localStorage['kaban-theme']==='dark'?'light':'dark';window.dispatchEvent(new CustomEvent('palette',{detail:localStorage['kaban-theme']}));paint()}
+const bridge=parent.chrome?.webview
+const send=value=>bridge?.postMessage(value)
+function openHall(detail=''){dispatchEvent(new CustomEvent('hall',{detail}))}
+function paint(){theme.value=localStorage['kaban-theme']==='dark'?'dark':'light';document.body.classList.toggle('dark',theme.value==='dark')}
 paint()
-document.querySelector('form').onsubmit=e=>{e.preventDefault();openHall(document.querySelector('input').value.toUpperCase())}
-if(location.search)document.querySelector('output').textContent='Не удалось открыть зал. Проверь подключение и попробуй снова.'
+const resolutions=['auto','960x540','1024x576','1280x720','1366x768','1440x900','1600x900','1920x1080','1920x1200','2560x1440','3440x1440','3840x2160']
+for(const value of resolutions)size.add(new Option(value==='auto'?'Автоматически':value.replace('x',' × '),value))
+bridge?.addEventListener('message',e=>{
+ if(typeof e.data!=='string'||!e.data.startsWith('display:'))return
+ const [,m,r]=e.data.split(':');mode.value=m;size.value=r
+})
+settings.addEventListener('close',paint)
+settings.querySelector('form').onsubmit=e=>{
+ e.preventDefault()
+ send(mode.value+':'+size.value)
+ localStorage['kaban-theme']=theme.value
+ dispatchEvent(new CustomEvent('palette',{detail:theme.value}))
+ paint();settings.close()
+}
+join.querySelector('form').onsubmit=e=>{e.preventDefault();openHall(join.querySelector('input').value.toUpperCase())}
+const buttons=[...document.querySelectorAll('nav button')]
+document.onkeydown=e=>{
+ if(document.querySelector('dialog[open]')||!['ArrowDown','ArrowUp'].includes(e.key))return
+ e.preventDefault()
+ const i=buttons.indexOf(document.activeElement)
+ buttons[(i<0?0:(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length)].focus()
+}
 </script></body></html>
-
