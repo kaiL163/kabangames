@@ -338,28 +338,5 @@ class HallTests(unittest.TestCase):
         g['deadline'] = time.time()-1
         sigame.update(self.room)
         self.assertEqual(g['phase'],'finished')
-
-
-    def test_voice_custom_pack(self):
-        import asyncio
-        a = self.player('A')
-        b = self.player('B')
-        q = dict(topic='T', price=100, question='Как называется город? '*12, answer='Москва', think=0)
-        self.post('party/start', **self.host, game_id='sigame', pack=dict(name='P', boards=[[q]]))
-        g = self.room['party']
-        def request(p, offset=0):
-            return main.VoiceRequest(**p, instance=g['instance'], board=0, cell=0, offset=offset)
-        self.assertEqual(self.client.post('/api/si/voice',json=request(a).model_dump()).status_code,409)
-        sigame.select(g,0)
-        async def run():
-            with patch.dict(main.os.environ, SI_VOICE_URL='local'), patch.object(main,'_voice_jobs',{}), patch.object(main,'fetch_voice',return_value=b'RIFF') as render:
-                x,y = await asyncio.gather(main.question_voice(request(a)),main.question_voice(request(b)))
-                self.assertEqual(x.body,y.body)
-                self.assertEqual(render.await_count,1)
-                offset = int(x.headers['X-Next-Offset'])
-                self.assertGreater(offset,0)
-                while offset:
-                    x = await main.question_voice(request(a,offset))
-                    offset = int(x.headers['X-Next-Offset'])
-                self.assertEqual(''.join(c.args[0] for c in render.await_args_list),q['question'].strip())
-        asyncio.run(run())
+        self.assertEqual(g['scores'][g['chooser']]['right'],1)
+        self.assertEqual(g['scores'][g['chooser']]['attempts'],1)

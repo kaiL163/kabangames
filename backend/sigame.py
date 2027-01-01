@@ -519,6 +519,9 @@ def moderator(room, now):
 
 
 def record(g, target, correct, before, price, reply):
+    row = g['scores'][target]
+    row['attempts'] = row.get('attempts',0) + 1
+    row['right'] = row.get('right',0) + int(correct)
     g['last_question']=current(g)['question']
     g['last_answer']=current(g)['answer']
     g.setdefault('decisions',{})[target] = dict(correct=correct, before=before, price=price,
@@ -540,8 +543,11 @@ def settle(g):
     accepted = sum(vote['votes'].values())*2 > len(vote['jury']) and t in g['scores']
     d['closed'] = True
     if accepted:
+        d['overturned'] = True
         correction = (-d['penalty'] if d['correct'] else d['price']) - d['delta']
         g['scores'][t]['score'] += correction
+        row = g['scores'][t]
+        row['right'] = max(0,row.get('right',0) + (-1 if d['correct'] else 1))
         verdict = 'no' if d['correct'] else 'yes'
         if t in g['verdicts']:
             g['verdicts'][t] = verdict
@@ -814,10 +820,14 @@ def view(room, token):
                    owner=t==room['host'], publicId=room['players'].get(t, {}).get('public_id'),
                    pending=t==g.get('pending_presenter'),
                    betPlaced=t in g['bets'], sent=t in g['answers'])
+        if phase in ('result','finished','board','buzz','judge') and t in g.get('decisions',{}):
+            decision = g['decisions'][t]
+            row['reaction'] = 'right' if decision['correct'] != decision.get('overturned',False) else 'wrong'
         if reveal:
             row.update(bet=g['bets'].get(t, 0), answer=g['answers'].get(t), verdict=g['verdicts'].get(t))
         rows.append(row)
     data = {k: g[k] for k in ('instance','round','phase','used','board','ending')}
+    data['customBackground']=bool((room.get('si') or {}).get('background'))
     data['autoHost']=auto_host(room)
     ballot_view(room,g,token,data)
     pack = g['pack']

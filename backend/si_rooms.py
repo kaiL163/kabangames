@@ -21,6 +21,7 @@ def remaining(si,token):
 
 
 class Options(BaseModel):
+    background: str = Field(default='', max_length=120000, pattern=r'^(data:image/jpeg;base64,[a-zA-Z0-9+/]+=*)?$')
     title: str = Field(default='', max_length=60)
     password: str = Field(default='', max_length=64)
     capacity: int = Field(default=4, ge=1, le=15)
@@ -35,7 +36,7 @@ def digest(password, salt):
 def setup(room, opts, account, pack, timers, salt, key):
     owner = room['host']
     room['si'] = dict(title=opts.title.strip() or 'Игра · ' + room['host_name'],
-        capacity=opts.capacity, owner=owner, uploader=owner, accounts={owner:account}, voice=opts.voice,
+        capacity=opts.capacity, background=opts.background, owner=owner, uploader=owner, accounts={owner:account}, voice=opts.voice,
         salt=salt, key=key,
         pack=pack, timers=timers, seen={owner:time.time()}, left=[])
 

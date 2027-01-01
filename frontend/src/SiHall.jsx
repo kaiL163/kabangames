@@ -1,5 +1,6 @@
 import {Friends} from './SiSocial.jsx'
 import {ThemeToggle} from './Theme.jsx'
+import {useBackdrop,BackgroundPicker} from './Stage.jsx'
 import React,{useEffect,useState} from 'react'
 import {Link,useSearchParams} from 'react-router-dom'
 import {useAccount} from './Account.jsx'
@@ -23,18 +24,20 @@ function Field({label,value,onChange,...props}){
 }
 function Setup({config,name,setName,create,close,error,busy}){
   const [tab,setTab]=useState('Комната'),[title,setTitle]=useState(''),[password,setPassword]=useState('')
+  const [background,setBackground]=useState('')
   const [voice,setVoice]=useState(''),[capacity,setCapacity]=useState(4),[pack,setPack]=useState(null)
   const [timers,set]=useState(config.defaults)
   const change=(key,value)=>set(prev=>({...prev,[key]:value}))
   return <form className="sh-setup" onSubmit={e=>{
     e.preventDefault()
-    create(name,'sigame',undefined,{title,password,voice,capacity,timers},pack?.payload)
+    create(name,'sigame',undefined,{title,password,voice,capacity,timers,background},pack?.payload)
   }}>
     <header><h2>Новая игра</h2><button type="button" onClick={close} aria-label="Закрыть">×</button></header>
     <nav>{['Комната','Правила','Время'].map(t=><button type="button" key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</nav>
     <section hidden={tab!=='Комната'}>
       <Field label="Ваше имя" value={name} onChange={setName} maxLength={20} required/>
       <Field label="Название" value={title} onChange={setTitle} maxLength={60} placeholder={'Игра · '+(name||'ваше имя')}/>
+      <BackgroundPicker value={background} change={setBackground}/>
       <Field label="Пароль" type="password" autoComplete="new-password" value={password} onChange={setPassword} maxLength={64} placeholder="Для открытой игры оставьте пустым"/>
       <Field label="Голосовой чат" type="url" pattern="https://.+" value={voice} onChange={setVoice} placeholder="https://…  Ссылка для участников" maxLength={300}/>
       <div className="sh-line">Пакет вопросов<PackPicker {...{pack,setPack}}/></div>
@@ -128,6 +131,7 @@ export function SiHall({create,join,error,busy}){
 
 export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,busy,error}){
   const si=data.si
+  const background=useBackdrop(room,si.customBackground)
   const [presenter,...players]=si.seats
   const [tab,open]=useState('')
   const [notice,warn]=useState('')
@@ -156,7 +160,7 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
     try{await navigator.clipboard.writeText(invite);mark(true);setTimeout(()=>mark(false),2000)}
     catch{window.prompt('Ссылка на комнату',invite)}
   }
-  return <main className="si si-wait" data-si-theme={palette}>
+  return <main className="si si-wait" style={background} data-si-theme={palette}>
     <aside className="si-left">
       <nav>
         <button onClick={leave} aria-label="Выйти" title="Выйти"><ArrowRightStartOnRectangleIcon/></button>

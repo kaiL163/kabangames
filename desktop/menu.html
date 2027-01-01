@@ -1,4 +1,4 @@
-﻿<!doctype html><html lang="ru"><meta charset="utf-8"><title>SiGame · Kaban Games</title>
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>SiGame · Kaban Games</title>
 <style>
 *{box-sizing:border-box}body{--paper:#f8efd9;--ink:#18392f;--accent:#537960;--btn:#18392f;--text:#fff6de;margin:0;background:var(--btn);height:100vh;padding:1vmin;color:var(--ink);font:700 clamp(15px,2.4vmin,30px)/1.2 "Segoe UI",sans-serif}
 body.dark{--paper:#152536;--ink:#e5f1fb;--btn:#365c78;--accent:#91c7d7;--text:white;background:#0b1420}
@@ -19,30 +19,39 @@ dialog{background:var(--paper);color:var(--ink);border:2px solid;border-radius:2
 dialog::backdrop{background:#071d20aa}h2{margin:0 0 .3em}label{display:grid;gap:.3em}
 dialog button{justify-content:center}dialog button:hover{transform:none}
 p{margin:0;font-size:.8em;font-weight:500}
+nav{gap:1vh}nav button{padding:.49em .9em}dialog{overflow:auto}dialog p{font-size:.85em}h1{font-size:min(8vw,11vh)}
+@media(prefers-reduced-motion:no-preference){main img{transform-origin:bottom;animation:sway 5s infinite ease-in-out}@keyframes sway{50%{transform:rotate(2deg) translateY(-1%)}}}
 </style>
 <body><main><img src="/images/si-professor.png" alt=""><section>
 <small>KABAN GAMES</small><h1>SiGame</h1>
 <nav>
 <button class="primary" onclick="openHall()"><svg viewBox="0 0 24 24"><path d="M6 3L21 12L6 21Z" fill="currentColor"/></svg>Играть</button>
+<button onclick="window.dispatchEvent(new Event('local'))"><svg viewBox="0 0 24 24"><path d="M2 4H22V18H2Z M12 18V22 M6 22H18"/></svg>Локальная игра</button>
 <button onclick="join.showModal()"><svg viewBox="0 0 24 24"><path d="M10 4H3V20H10M8 12H22M18 8L22 12L18 16"/></svg>Войти по коду</button>
-<button onclick="dispatchEvent(new Event('profile'))"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21Q4 14 12 14T20 21Z"/></svg>Профиль</button>
+<button onclick="window.dispatchEvent(new Event('profile'))"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21Q4 14 12 14T20 21Z"/></svg>Профиль</button>
 <button onclick="settings.showModal();send('display')"><svg viewBox="0 0 24 24"><path d="M3 6H21M3 12H21M3 18H21M8 4V8M16 10V14M8 16V20"/></svg>Настройки</button>
+<button onclick="news.showModal()"><svg viewBox="0 0 24 24"><path d="M4 3H20V21H4Z M8 8H16 M8 12H16 M8 16H13"/></svg>Новости</button>
 <button onclick="send('exit')"><svg viewBox="0 0 24 24"><path d="M12 2V11M6 5A9 9 0 1 0 18 5"/></svg>Выход</button>
 </nav></section><footer>F11 · РЕЖИМ ЭКРАНА</footer></main>
 <dialog id="join"><form><h2>Вход в комнату</h2><input placeholder="Код комнаты" autofocus required pattern="[A-Za-z0-9]{4,10}" maxlength="10"><button class="primary">Войти</button><button type="button" onclick="join.close()">Назад</button></form></dialog>
+<dialog id="news"><h2>Новости и обновления</h2><b>1.8 · Игра за одним ПК</b><p>Загрузите SIQ без интернета. Ведущий управляет игрой на первом экране, а второй показывает табло. Добавлены фоны комнат, статистика ответов и статус Discord. Озвучка вопросов удалена.</p><b>1.7 · Игра со зрителями</b><p>Боты с разными характерами, голосование по апелляциям и места для зрителей.</p><b>1.6 · Экран</b><p>Полноэкранный запуск и выбор разрешения.</p><button onclick="news.close()">Закрыть</button></dialog>
 <dialog id="settings"><form><h2>Настройки</h2>
 <label>Режим экрана<select id="mode"><option value="full">Полноэкранный</option><option value="window">Оконный</option></select></label>
 <label>Разрешение игры<select id="size"></select></label>
 <p>В полноэкранном режиме меняется масштаб игры. Разрешение Windows сохраняется.</p>
+<label>Discord Rich Presence<select id="presence"><option value="yes">Показывать статус игры</option><option value="no">Выключено</option></select></label>
 <label>Тема<select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
 <button class="primary">Применить</button><button type="button" onclick="settings.close()">Назад</button>
 </form></dialog>
 <script>
 const bridge=parent.chrome?.webview
 const send=value=>bridge?.postMessage(value)
-function openHall(detail=''){dispatchEvent(new CustomEvent('hall',{detail}))}
+function openHall(detail=''){window.dispatchEvent(new CustomEvent('hall',{detail}))}
 function paint(){theme.value=localStorage['kaban-theme']==='dark'?'dark':'light';document.body.classList.toggle('dark',theme.value==='dark')}
 paint()
+presence.value=localStorage['kg-discord']||'yes'
+function syncDiscord(){send('discord:'+(presence.value==='yes'?'1588563010207744032':''))}
+syncDiscord()
 const resolutions=['auto','960x540','1024x576','1280x720','1366x768','1440x900','1600x900','1920x1080','1920x1200','2560x1440','3440x1440','3840x2160']
 for(const value of resolutions)size.add(new Option(value==='auto'?'Автоматически':value.replace('x',' × '),value))
 bridge?.addEventListener('message',e=>{
@@ -53,8 +62,10 @@ settings.addEventListener('close',paint)
 settings.querySelector('form').onsubmit=e=>{
  e.preventDefault()
  send(mode.value+':'+size.value)
+ localStorage['kg-discord']=presence.value
+ syncDiscord()
  localStorage['kaban-theme']=theme.value
- dispatchEvent(new CustomEvent('palette',{detail:theme.value}))
+ window.dispatchEvent(new CustomEvent('palette',{detail:theme.value}))
  paint();settings.close()
 }
 join.querySelector('form').onsubmit=e=>{e.preventDefault();openHall(join.querySelector('input').value.toUpperCase())}
@@ -66,3 +77,4 @@ document.onkeydown=e=>{
  buttons[(i<0?0:(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length)].focus()
 }
 </script></body></html>
+

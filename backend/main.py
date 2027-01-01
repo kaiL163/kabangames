@@ -151,7 +151,7 @@ async def persist_rooms(request: Request, call_next):
     if request.url.path.startswith(('/api/account/', '/api/admin/')):
         response.headers['Cache-Control'] = 'private, no-store'
         return response
-    should_save = request.url.path not in ('/api/state', '/api/si/voice', '/api/party/media', '/api/party/portraits') or getattr(request.state, 'colonist_moved', False) or getattr(request.state, 'monopoly_moved', False)
+    should_save = request.url.path not in ('/api/state', '/api/si/background', '/api/party/media', '/api/party/portraits') or getattr(request.state, 'colonist_moved', False) or getattr(request.state, 'monopoly_moved', False)
     if request.method == 'POST' and request.url.path.startswith('/api/') and should_save:
         mark_dirty()
     return response
@@ -594,7 +594,7 @@ async def state(body: Credentials, request: Request):
                     row['reservedSeconds'] = si_rooms.remaining(si,list(si_game['scores'])[row['index']])
                 for i in game.get('reserved',{}):
                     game.setdefault('reservedSeconds',{})[i] = si_rooms.remaining(si,si['seats'][i+1])
-            result['si'] = dict(si_rooms.summary(body.code,room),voice=si['voice'],
+            result['si'] = dict(si_rooms.summary(body.code,room),customBackground=bool(si.get('background')),voice=si['voice'],
                                 timers=si['timers'] if not si_game else {})
             if not si_game:
                 result['si'].update(si_rooms.waiting(room,body.token))
@@ -1355,72 +1355,12 @@ class SIChunk(Credentials):
     last: bool = False
 
 
-class VoiceRequest(Credentials):
-    instance: str = Field(max_length=40)
-    board: int
-    cell: int
-    offset: int = Field(default=0, ge=0, le=4000)
-
-
-_voice_jobs = {}
-
-
-async def fetch_voice(text):
-    import httpx
-    async with httpx.AsyncClient(timeout=11) as client:
-        try:
-            r = await client.post(os.environ['SI_VOICE_URL'], json=text)
-            if r.status_code == 200 and r.content.startswith(b'RIFF'):
-                return r.content
-        except httpx.HTTPError:
-            pass
-
-
-@app.post('/api/si/voice')
-async def question_voice(body: VoiceRequest):
+@app.post('/api/si/background')
+async def background(body: Credentials):
     room = get_room(body.code)
     if not is_watcher(room, body.token):
         authenticate(room, body.token)
-    g = room.get('party')
-    if (not g or g['id'] != 'sigame' or body.instance != g['instance']
-            or g['phase'] not in ('buzz', 'judge', 'write')
-            or body.board != g['board'] or body.cell != party.sigame.cell_id(g)):
-        raise HTTPException(409, 'Вопрос недоступен')
-    text = party.sigame.current(g)['question'].strip()
-    # Only permit offsets reached by walking the same deterministic word boundaries.
-    start = end = 0
-    while end < len(text):
-        start = end
-        end = min(len(text), start + 140)
-        if end < len(text):
-            split = text.rfind(' ', start + 70, end)
-            if split != -1:
-                end = split + 1
-        if start >= body.offset:
-            break
-    if start != body.offset:
-        raise HTTPException(409, 'Фрагмент недоступен')
-    following = end if end < len(text) else 0
-    text = text[start:end]
-    if not os.getenv('SI_VOICE_URL') or not text:
-        return Response(status_code=204)
-    if text not in _voice_jobs:
-        if len(_voice_jobs) >= 24 or sum(not j.done() for j in _voice_jobs.values()) >= 3:
-            return Response(status_code=204)
-        _voice_jobs[text] = asyncio.create_task(fetch_voice(text))
-        job = _voice_jobs[text]
-        def expire():
-            if _voice_jobs.get(text) is job:
-                _voice_jobs.pop(text, None)
-        asyncio.get_running_loop().call_later(35, expire)
-    pending = _voice_jobs[text]
-    audio = await asyncio.shield(pending)
-    if not audio:
-        if _voice_jobs.get(text) is pending:
-            _voice_jobs.pop(text, None)
-        return Response(status_code=204)
-    return Response(audio, media_type='audio/wav', headers={'Cache-Control': 'private, no-store',
-                                                                  'X-Next-Offset': str(following)})
+    return {'image': (room.get('si') or {}).get('background','')}
 
 
 @app.post('/api/party/media')

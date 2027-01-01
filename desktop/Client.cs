@@ -11,7 +11,7 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("SiGame")]
 [assembly: AssemblyCompany("Kaban Games")]
 [assembly: AssemblyProduct("Kaban Games • SiGame")]
-[assembly: AssemblyVersion("1.7.1.0")]
+[assembly: AssemblyVersion("1.8.0.0")]
 
 partial class Client : Form {
     const string OriginUrl = "https://games.kaban4ik.xyz";
@@ -134,11 +134,11 @@ partial class Client : Form {
                 }
                 var core=web.CoreWebView2;
                 core.AddWebResourceRequestedFilter(OriginUrl+"/*",CoreWebView2WebResourceContext.All);
-                core.WebResourceRequested+=(sender,args)=>{
+                EventHandler<CoreWebView2WebResourceRequestedEventArgs> serve=(sender,args)=>{
                     if(args.Request.Method!="GET")return;
                     string pathName=new Uri(args.Request.Uri).AbsolutePath;
                     if(args.ResourceContext==CoreWebView2WebResourceContext.Document &&
-                       (pathName=="/"||pathName=="/sigame"||pathName=="/desktop-profile"||pathName=="/profile"||pathName.StartsWith("/account/")||pathName.StartsWith("/lobby/")||pathName.StartsWith("/game/")))
+                       (pathName=="/"||pathName=="/local"||pathName=="/display"||pathName=="/sigame"||pathName=="/desktop-profile"||pathName=="/profile"||pathName.StartsWith("/account/")||pathName.StartsWith("/lobby/")||pathName.StartsWith("/game/")))
                         pathName="/index.html";
                     var bytes=Assembly.GetExecutingAssembly().GetManifestResourceStream("site"+pathName);
                     if(bytes==null)return;
@@ -151,6 +151,9 @@ partial class Client : Form {
                     }
                     args.Response=env.CreateWebResourceResponse(bytes,200,"OK","Content-Type: "+mime+"\r\nCache-Control: no-store");
                 };
+                core.WebResourceRequested+=serve;
+                FormClosed+=delegate{quitting=true;if(audience!=null)audience.Close();};
+                new System.Threading.Thread(Presence){IsBackground=true}.Start();
                 core.Settings.IsStatusBarEnabled=false;
                 core.Settings.AreHostObjectsAllowed=false;
                 core.NavigationStarting+=(s,e)=>{if(!Trusted(e.Uri)){e.Cancel=true;External(e.Uri);}};
@@ -159,9 +162,18 @@ partial class Client : Form {
                 LayoutGame();
                 core.ContainsFullScreenElementChanged+=delegate{ApplyDisplay(core.ContainsFullScreenElement||preferred);};
                 core.WebMessageReceived+=(s,e)=>{
-                    if(e.Source!=MenuUrl&&e.Source!=OriginUrl+"/desktop-menu.html")return;
+                    if(!Trusted(e.Source))return;
                     string msg;
                     try{msg=e.TryGetWebMessageAsString();}catch(ArgumentException){return;}
+                    if(msg=="screen"){BeginInvoke(new Action(()=>ShowBoard(env,serve)));return;}
+                    if(msg=="playing"){activity=e.Source.Contains("/local")?"Локальная игра":"Сетевая игра";return;}
+                    if(msg=="menu"){activity="Главное меню";if(audience!=null&&!audience.IsDisposed)audience.Close();return;}
+                    if(e.Source!=MenuUrl&&e.Source!=OriginUrl+"/desktop-menu.html")return;
+                    if(msg!=null&&msg.StartsWith("discord:")){
+                        string id=msg.Substring(8);
+                        discordId=System.Text.RegularExpressions.Regex.IsMatch(id,"^[0-9]{17,20}$")?id:"";
+                        return;
+                    }
                     if(msg=="exit")BeginInvoke(new Action(Close));
                     else if(msg=="display")core.PostWebMessageAsString("display:"+DisplayValue());
                     else if(msg!=null)BeginInvoke(new Action(()=>SetDisplay(msg,true)));

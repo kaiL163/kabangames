@@ -53,7 +53,7 @@ $resources=Get-ChildItem build/site -File -Recurse | ForEach-Object {
  "/resource:build/site$rel,site$rel"
 }
 $resources | Set-Content build/resources.rsp -Encoding ascii
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /win32icon:build/app/SiGame.ico /reference:build/app/Microsoft.Web.WebView2.Core.dll /reference:build/app/Microsoft.Web.WebView2.WinForms.dll @resources /out:build/app/SiGame.exe /reference:System.Net.Http.dll /resource:update-public.xml,release-key Client.cs Updates.cs Release.cs
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /win32icon:build/app/SiGame.ico /reference:build/app/Microsoft.Web.WebView2.Core.dll /reference:build/app/Microsoft.Web.WebView2.WinForms.dll @resources /out:build/app/SiGame.exe /reference:System.Net.Http.dll /resource:update-public.xml,release-key Client.cs Extras.cs Updates.cs Release.cs
 if($LASTEXITCODE){throw 'Client'}
 & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /win32icon:build/app/SiGame.ico /out:build/app/KabanUpdate.exe /resource:update-public.xml,release-key KabanUpdate.cs Release.cs
 if($LASTEXITCODE){throw 'C#'}
