@@ -1367,7 +1367,7 @@ _voice_jobs = {}
 
 async def fetch_voice(text):
     import httpx
-    async with httpx.AsyncClient(timeout=6) as client:
+    async with httpx.AsyncClient(timeout=11) as client:
         try:
             r = await client.post(os.environ['SI_VOICE_URL'], json=text)
             if r.status_code == 200 and r.content.startswith(b'RIFF'):
@@ -1408,9 +1408,16 @@ async def question_voice(body: VoiceRequest):
         if len(_voice_jobs) >= 24 or sum(not j.done() for j in _voice_jobs.values()) >= 3:
             return Response(status_code=204)
         _voice_jobs[text] = asyncio.create_task(fetch_voice(text))
-        asyncio.get_running_loop().call_later(35, _voice_jobs.pop, text, None)
-    audio = await asyncio.shield(_voice_jobs[text])
+        job = _voice_jobs[text]
+        def expire():
+            if _voice_jobs.get(text) is job:
+                _voice_jobs.pop(text, None)
+        asyncio.get_running_loop().call_later(35, expire)
+    pending = _voice_jobs[text]
+    audio = await asyncio.shield(pending)
     if not audio:
+        if _voice_jobs.get(text) is pending:
+            _voice_jobs.pop(text, None)
         return Response(status_code=204)
     return Response(audio, media_type='audio/wav', headers={'Cache-Control': 'private, no-store',
                                                                   'X-Next-Offset': str(following)})

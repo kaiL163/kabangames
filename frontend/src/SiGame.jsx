@@ -95,6 +95,8 @@ function Narrator({g,room}){
   const [preference,set]=useState(()=>localStorage.getItem('si-narrate'))
   const enabled=preference?preference==='on':g.autoHost
   const [status,report]=useState('')
+  const retry=React.useRef(null)
+  const [attempt,setAttempt]=useState(0)
   const text=['buzz','judge','write'].includes(g.phase)&&!g.paused?g.question:''
   const {code,token}=room
   const {instance,board,cell}=g
@@ -103,57 +105,67 @@ function Narrator({g,room}){
     if(!enabled||!text)return
     const controller=new AbortController()
     const player=new Audio()
-    let url,reading=false
-    let active=true,timeout
+    let url,active=true
+    report('Загрузка голоса…')
     async function load(offset){
-      timeout=setTimeout(()=>controller.abort(),4800)
-      try{
-        const response=await fetch('/api/si/voice',{method:'POST',signal:controller.signal,
-          headers:{'Content-Type':'application/json'},body:JSON.stringify({code,token,instance,board,cell,offset})})
-        if(response.status!==200)return null
-        return {blob:await response.blob(),next:Number(response.headers.get('X-Next-Offset'))}
-      }catch{return null}
-      finally{clearTimeout(timeout)}
+      for(let attempt=0;active&&attempt<2;attempt++){
+        const timer=setTimeout(()=>controller.abort(),13500)
+        try{
+          const response=await fetch('/api/si/voice',{method:'POST',signal:controller.signal,
+            headers:{'Content-Type':'application/json'},body:JSON.stringify({code,token,instance,board,cell,offset})})
+          if(response.status===200){
+            const blob=await response.blob()
+            if(blob.size>44)return {blob,next:Number(response.headers.get('X-Next-Offset'))}
+          }
+          if(response.status===403||response.status===409)break
+        }catch{if(controller.signal.aborted)break}
+        finally{clearTimeout(timer)}
+        if(!attempt)await new Promise(resolve=>setTimeout(resolve,750))
+      }
+      return null
     }
     async function read(offset,request){
       const part=await request
       if(!active)return
-      if(part){
-        if(url)URL.revokeObjectURL(url)
-        player.src=url=URL.createObjectURL(part.blob)
+      if(!part){
+        report('Повторить озвучку')
+        retry.current=()=>{setAttempt(n=>n+1)}
+        return
+      }
+      if(url)URL.revokeObjectURL(url)
+      player.src=url=URL.createObjectURL(part.blob)
+      async function play(){
         try{
           await player.play()
-          if(active&&part.next){
+          if(!active)return
+          report('')
+          retry.current=null
+          if(part.next){
             const next=load(part.next)
             player.onended=()=>read(part.next,next)
           }else player.onended=null
-          return
-        }catch{if(!active)return}
+        }catch{
+          if(!active)return
+          report('▶ Воспроизвести')
+          retry.current=play
+        }
       }
-      if(!window.speechSynthesis){report('Нет звука');return}
-      const line=new SpeechSynthesisUtterance(Array.from(text.trim()).slice(offset).join(''))
-      line.lang='ru-RU'
-      line.pitch=.78
-      line.onerror=()=>{if(active)report('Нет звука')}
-      reading=true
-      report('Системный голос')
-      speechSynthesis.speak(line)
+      await play()
     }
     read(0,load(0))
     return ()=>{
       active=false
-      clearTimeout(timeout)
+      retry.current=null
       controller.abort()
       player.pause()
       if(url)URL.revokeObjectURL(url)
-      if(reading)speechSynthesis.cancel()
     }
-  },[enabled,text,instance,board,cell,code,token])
-  return <button aria-pressed={enabled} onClick={()=>{
+  },[enabled,text,instance,board,cell,code,token,attempt])
+  return <>{retry.current&&status&&<button onClick={()=>retry.current?.()}>{status}</button>}<button aria-pressed={enabled} onClick={()=>{
     const value=enabled?'off':'on'
     localStorage.setItem('si-narrate',value)
     set(value)
-  }}>{enabled?(status||'Голос Кабана · вкл'):'Включить голос Кабана'}</button>
+  }}>{enabled?(status&&!retry.current?status:'Голос Кабана · вкл'):'Включить голос Кабана'}</button></>
 }
 
 export function Spectator({ticket,exit}){
