@@ -5,6 +5,7 @@ services:
       - "${PORT:-8000}:8000"
     environment:
       PORT: 8000
+      SI_VOICE_URL: http://voice:8010
       TURN_HOST: ${TURN_HOST:-games.kaban4ik.xyz}
       # IP of the reverse proxy whose X-Forwarded-For uvicorn may trust (needed for per-IP login limits).
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
@@ -31,6 +32,14 @@ services:
       - turn-key:/run/turn:ro
     networks: [default, storage]
     restart: unless-stopped
+
+  voice:
+    build: ./voice
+    cpus: 0.5
+    mem_limit: 384m
+    memswap_limit: 384m
+    restart: unless-stopped
+    networks: [default]
 
   turn:
     build: ./turn

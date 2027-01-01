@@ -130,6 +130,54 @@ class HallTests(unittest.TestCase):
         self.assertEqual(game['chat'][0]['text'],'Hello')
         self.assertEqual({p['name']:p['position'] for p in game['scores']},{'A':0,'H':1})
 
+    def test_professor_and_spectator(self):
+        self.post('si/waiting',**self.host,add_bot=True,present=True,skill='expert',style='bold')
+        q=dict(topic='T',price=100,question='Q',answer='Ёж / Hedgehog',think=0)
+        data=self.post('party/start',**self.host,game_id='sigame',pack=dict(name='P',boards=[[q]]))
+        self.assertTrue(data['autoHost'])
+        self.assertTrue(data['scores'][0]['me'])
+        g=self.room['party']
+        self.assertEqual(self.room['players'][g['presenter']]['skill'],'expert')
+        sigame.select(g,0)
+        self.assertEqual(self.client.post('/api/si/watch',json=dict(code=self.code)).status_code,403)
+        watched=self.post('si/watch',code=self.code,password='private')
+        self.assertNotIn('answer',watched['game'])
+        self.assertNotIn(self.host['token'],str(watched))
+        self.assertFalse(watched['game']['canBuzz'])
+        self.assertEqual(self.client.post('/api/state',json=dict(code=self.code,token=watched['token'])).status_code,403)
+        g['timers']['interval']=0
+        sigame.action(self.room,self.host['token'],'buzz','')
+        self.assertTrue(g['written'])
+        sigame.action(self.room,self.host['token'],'reply','еж!')
+        sigame.update(self.room)
+        self.assertEqual(g['phase'],'result')
+        self.assertEqual(g['scores'][self.host['token']]['score'],100)
+
+    def test_vote_corrects_once(self):
+        a,b=self.player('A'),self.player('B')
+        q=dict(topic='T',price=100,question='Q',answer='A',think=0)
+        self.post('party/start',**self.host,game_id='sigame',pack=dict(name='P',boards=[[q,q]]))
+        g=self.room['party']
+        sigame.select(g,0)
+        g['timers']['interval']=0
+        t=a['token']
+        sigame.action(self.room,t,'buzz','')
+        sigame.action(self.room,self.host['token'],'no','')
+        sigame.action(self.room,b['token'],'pass','')
+        sigame.next_round(self.room)
+        sigame.action(self.room,t,'appeal',str(list(g['scores']).index(t)))
+        with self.assertRaises(ValueError):
+            sigame.action(self.room,t,'vote','yes')
+        sigame.action(self.room,b['token'],'vote','yes')
+        with self.assertRaises(ValueError):
+            sigame.action(self.room,b['token'],'vote','yes')
+        sigame.action(self.room,self.host['token'],'vote','yes')
+        self.assertEqual(g['scores'][t]['score'],100)
+        self.assertEqual(g['chooser'],t)
+        self.assertFalse(sigame.view(self.room,t)['appeals'])
+
+
+
     def test_bot_and_turn_controls(self):
         a = self.player('A')
         self.assertEqual(self.client.post('/api/si/waiting',json=dict(**a,add_bot=True)).status_code,403)
@@ -291,3 +339,27 @@ class HallTests(unittest.TestCase):
         sigame.update(self.room)
         self.assertEqual(g['phase'],'finished')
 
+
+    def test_voice_custom_pack(self):
+        import asyncio
+        a = self.player('A')
+        b = self.player('B')
+        q = dict(topic='T', price=100, question='Как называется город? '*12, answer='Москва', think=0)
+        self.post('party/start', **self.host, game_id='sigame', pack=dict(name='P', boards=[[q]]))
+        g = self.room['party']
+        def request(p, offset=0):
+            return main.VoiceRequest(**p, instance=g['instance'], board=0, cell=0, offset=offset)
+        self.assertEqual(self.client.post('/api/si/voice',json=request(a).model_dump()).status_code,409)
+        sigame.select(g,0)
+        async def run():
+            with patch.dict(main.os.environ, SI_VOICE_URL='local'), patch.object(main,'_voice_jobs',{}), patch.object(main,'fetch_voice',return_value=b'RIFF') as render:
+                x,y = await asyncio.gather(main.question_voice(request(a)),main.question_voice(request(b)))
+                self.assertEqual(x.body,y.body)
+                self.assertEqual(render.await_count,1)
+                offset = int(x.headers['X-Next-Offset'])
+                self.assertGreater(offset,0)
+                while offset:
+                    x = await main.question_voice(request(a,offset))
+                    offset = int(x.headers['X-Next-Offset'])
+                self.assertEqual(''.join(c.args[0] for c in render.await_args_list),q['question'].strip())
+        asyncio.run(run())

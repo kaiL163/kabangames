@@ -91,12 +91,124 @@ export default function SiGame(props){
   return <Table {...props}/>
 }
 
-function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
+function Narrator({g,room}){
+  const [preference,set]=useState(()=>localStorage.getItem('si-narrate'))
+  const enabled=preference?preference==='on':g.autoHost
+  const [status,report]=useState('')
+  const text=['buzz','judge','write'].includes(g.phase)&&!g.paused?g.question:''
+  const {code,token}=room
+  const {instance,board,cell}=g
+  useEffect(()=>{
+    report('')
+    if(!enabled||!text)return
+    const controller=new AbortController()
+    const player=new Audio()
+    let url,reading=false
+    let active=true,timeout
+    async function load(offset){
+      timeout=setTimeout(()=>controller.abort(),4800)
+      try{
+        const response=await fetch('/api/si/voice',{method:'POST',signal:controller.signal,
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({code,token,instance,board,cell,offset})})
+        if(response.status!==200)return null
+        return {blob:await response.blob(),next:Number(response.headers.get('X-Next-Offset'))}
+      }catch{return null}
+      finally{clearTimeout(timeout)}
+    }
+    async function read(offset,request){
+      const part=await request
+      if(!active)return
+      if(part){
+        if(url)URL.revokeObjectURL(url)
+        player.src=url=URL.createObjectURL(part.blob)
+        try{
+          await player.play()
+          if(active&&part.next){
+            const next=load(part.next)
+            player.onended=()=>read(part.next,next)
+          }else player.onended=null
+          return
+        }catch{if(!active)return}
+      }
+      if(!window.speechSynthesis){report('Нет звука');return}
+      const line=new SpeechSynthesisUtterance(Array.from(text.trim()).slice(offset).join(''))
+      line.lang='ru-RU'
+      line.pitch=.78
+      line.onerror=()=>{if(active)report('Нет звука')}
+      reading=true
+      report('Системный голос')
+      speechSynthesis.speak(line)
+    }
+    read(0,load(0))
+    return ()=>{
+      active=false
+      clearTimeout(timeout)
+      controller.abort()
+      player.pause()
+      if(url)URL.revokeObjectURL(url)
+      if(reading)speechSynthesis.cancel()
+    }
+  },[enabled,text,instance,board,cell,code,token])
+  return <button aria-pressed={enabled} onClick={()=>{
+    const value=enabled?'off':'on'
+    localStorage.setItem('si-narrate',value)
+    set(value)
+  }}>{enabled?(status||'Голос Кабана · вкл'):'Включить голос Кабана'}</button>
+}
+
+export function Spectator({ticket,exit}){
+  const [frame,set]=useState(null),[error,warn]=useState('')
+  useEffect(()=>{
+    let stopped=false,timer,token='',version=-1,images={}
+    async function read(){
+      try{
+        const res=await fetch('/api/si/watch',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({code:ticket.code,token,version,password:token?'':ticket.password})})
+        const data=await res.json()
+        if(stopped)return
+        if(!res.ok){warn(data.detail||'Нет доступа');return}
+        token=data.token
+        version=data.game.portraitVersion
+        images=data.images||images
+        set({game:data.game,room:{token,code:ticket.code},images})
+        warn('')
+      }catch{if(!stopped)warn('Нет связи. Повторяем подключение…')}
+      if(!stopped)timer=setTimeout(read,600)
+    }
+    read()
+    return ()=>{stopped=true;clearTimeout(timer)}
+  },[ticket])
+  if(!frame||error)return <main className="sh"><button onClick={exit}>← В зал</button>{error||'Подключаемся…'}</main>
+  async function media(path,body){
+    const res=await fetch('/api/party/media',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    if(!res.ok)throw Error('Медиа недоступно')
+    return res.json()
+  }
+  return <Table {...frame} api={media} act={()=>{}} back={exit} leave={exit}/>
+}
+
+function Vote({g,send,busy}){
+  const v=g.vote
+  return <div style={{position:'fixed',inset:0,zIndex:2000,background:'#071626ac',display:'grid',placeItems:'center'}}>
+    <section style={{background:'var(--paper,#fff4df)',color:'var(--ink,#18392f)',padding:24,borderRadius:18,maxWidth:'min(92vw,580px)',overflowWrap:'anywhere'}}>
+      <h2>Апелляция · {v.left} с</h2>
+      <p>{v.question}</p><p>Ответ пакета · {v.answer}</p>
+      <p>{v.name} · {v.reply||'Устный ответ или пропуск'}</p>
+      <strong>{v.correct?'Отменить зачёт?':'Засчитать ответ?'}</strong>
+      <p>За · {v.yes} / {v.total} · Проголосовали {v.count}</p>
+      {v.canVote?<div className="si-actions"><button disabled={busy} onClick={()=>send('vote','yes')}>За пересмотр</button><button disabled={busy} onClick={()=>send('vote','no')}>Против</button></div>:<small>Ожидаем решения большинства</small>}
+    </section>
+  </div>
+}
+
+
+function Table({game:g,images,room,leave,act,back,rules,busy,error,api,managePlayer}){
   const camera=React.useContext(CameraContext)
   const {theme,palette,setTheme}=useSiTheme()
   const [tab,open]=useState('')
   const [full,setFull]=useState(false)
-  const portraits=usePortraits(g,room,api)
+  const loaded=usePortraits(g,room,api)
+  const portraits=g.spectating?{images}:loaded
   const edit=()=>open('settings')
   useEffect(()=>{
     const update=()=>setFull(Boolean(document.fullscreenElement))
@@ -128,9 +240,9 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
   const seats=g.seatCount?Array.from({length:g.seatCount},(_,i)=>scores.find(p=>p.position===i)):[...scores].sort((a,b)=>a.index-b.index)
   const appeal=async text=>{if(await send('chat',text))open('chat')}
   const complaints=<div className="si-actions">
-    {['Я прав!','Я против!','Пожаловаться'].map(label=><button key={label} disabled={busy} title="Отправить ведущему в чат" onClick={()=>appeal(label+' · '+(g.topic||'Табло'))}>{label}</button>)}
+    {['Пожаловаться'].map(label=><button key={label} disabled={busy} title="Отправить ведущему в чат" onClick={()=>appeal(label+' · '+(g.topic||'Табло'))}>{label}</button>)}
   </div>
-  const controls=phase==='buzz'?(host?<button disabled={busy} onClick={()=>send('skip')}>Открыть ответ</button>:me&&<>
+  const controls=g.appeals?.length?<>{g.appeals.map(a=><button key={a.index} disabled={busy} onClick={()=>send('appeal',a.index)}>{a.correct?'Оспорить · '+a.name:'Апелляция'}</button>)}</>:phase==='buzz'?(host?<button disabled={busy} onClick={()=>send('skip')}>Открыть ответ</button>:me&&<>
     <button className="pass" disabled={!bindings.ready||!!clock.reading} onClick={()=>bindings.press('pass')}>Пас <kbd>{keyName(bindings.keys.pass)}</kbd></button>
     <button className={'hit'+(clock.reading?' waiting':'')} disabled={!bindings.ready} onClick={()=>bindings.press('buzz')}>
       {clock.mine?'Фальстарт':clock.reading?'Жди сигнала':'Ответить'} <kbd>{keyName(bindings.keys.buzz)}</kbd>
@@ -139,6 +251,7 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
     ['board','result','judge'].includes(phase)&&me?complaints:null
   const exit=leave||(()=>{if(!g.isOwner||phase==='finished'||confirm('Остановить игру для всех?'))back()})
   return <main className="si" data-si-theme={palette}>
+    {g.vote&&<Vote {...{g,send,busy}}/>}
     <aside className="si-left">
       <nav>
         <button onClick={exit} aria-label={leave?"Выйти из комнаты":"В лобби"} title={leave?"Выйти из комнаты":"В лобби"}><ArrowRightStartOnRectangleIcon/></button>
@@ -148,6 +261,7 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
       </nav>
       {leave&&g.isOwner&&<button className="si-cam-live" onClick={()=>{if(confirm("Завершить игру для всех?"))back()}}>Завершить игру</button>}
       {camera?.enabled&&<button className="si-cam-live" onClick={()=>camera.setEnabled(false)}>Камера включена · выключить</button>}
+      <Narrator g={g} room={room}/>
       <div className="si-round">{g.ending?'Финал':'Раунд '+(g.board+1)}</div>
       <div className="si-host"><SeatPortrait name={g.hostName} offline={!!g.presenterSeconds} images={portraits.images} seat="host" edit={host?edit:null}/><strong>{g.hostName}{g.presenterSeconds?' · '+reservation(g.presenterSeconds):''}</strong></div>
       <div className="si-hint" aria-live="polite">{g.paused?'Игра на паузе':g.highlight!=null?'Вопрос за '+g.cells[g.highlight].price:!host&&!me?'Ты зритель':hint}</div>
@@ -215,6 +329,6 @@ function Table({game:g,room,leave,act,back,rules,busy,error,api,managePlayer}){
       {phase==='board'&&g.highlight==null&&p.chooser&&<span className="si-turn">Выбирает</span>}
       <strong title={p.name}>{p.name}</strong><b>{p.offline?reservation(p.reservedSeconds)+' · ':''}{p.score}</b>
     </article>)}</section>
-    <Sidebar {...{g,room,portraits,me,send,busy,rules,tab,open,next,managePlayer,bindings,theme,setTheme}}/>
+    {g.spectating?<aside style={{gridColumn:3,gridRow:'1 / -1',padding:12,color:'var(--ink)',background:'var(--paper)'}}><b>Режим зрителя</b><p>{g.pack}</p><button onClick={leave}>В зал</button></aside>:<Sidebar {...{g,room,portraits,me,send,busy,rules,tab,open,next,managePlayer,bindings,theme,setTheme}}/>}
   </main>
 }

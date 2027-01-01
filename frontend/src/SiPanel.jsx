@@ -59,7 +59,7 @@ export function usePortraits(g,room,api){
     set(prev=>result.version>=prev.version?result:prev)
   }
   useEffect(()=>{
-    if(loading)return
+    if(loading||g.spectating)return
     let guest=''
     try{if(!profile&&!room.seat)guest=localStorage.getItem(guestKey)||''}catch{}
     sync('join',guest).catch(e=>warn(e.message))
@@ -191,7 +191,7 @@ export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,manag
           </button>}
       </div>}
       <div className="si-controls">
-        {host&&g.phase!=='waiting'&&g.phase!=='finished'&&<button disabled={busy} title={g.paused?'Продолжить':'Пауза'} aria-label={g.paused?'Продолжить':'Пауза'} onClick={()=>send('pause')}>{g.paused?<PlayIcon/>:<PauseIcon/>}</button>}
+        {(host||g.autoHost&&g.isOwner)&&g.phase!=='waiting'&&g.phase!=='finished'&&<button disabled={busy} title={g.paused?'Продолжить':'Пауза'} aria-label={g.paused?'Продолжить':'Пауза'} onClick={()=>send('pause')}>{g.paused?<PlayIcon/>:<PauseIcon/>}</button>}
         <button disabled={!target} aria-pressed={tool==='score'} onClick={()=>setTool(tool==='score'?'':'score')}>Баллы</button>
         {!g.ending&&g.phase!=='finished'&&<button disabled={!target} aria-pressed={tool==='turn'} title="Передать ход" onClick={()=>setTool(tool==='turn'?'':'turn')}>Ход</button>}
       </div>

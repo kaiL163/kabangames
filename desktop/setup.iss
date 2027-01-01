@@ -1,7 +1,7 @@
 ﻿[Setup]
 AppId=KabanGames.SiGame
 AppName=Kaban Games — SiGame
-AppVersion=1.6.0
+AppVersion=1.7.0
 AppPublisher=Kaban Games
 AppPublisherURL=https://games.kaban4ik.xyz/sigame
 DefaultDirName={localappdata}\Programs\Kaban Games\SiGame

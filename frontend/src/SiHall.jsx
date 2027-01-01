@@ -6,7 +6,7 @@ import {useAccount} from './Account.jsx'
 import {useBindings,useSiTheme} from './SiTiming.jsx'
 import {SeatPortrait,Sidebar,usePortraits} from './SiPanel.jsx'
 import {ArrowRightStartOnRectangleIcon,ChatBubbleOvalLeftIcon,UserGroupIcon,ArrowsPointingOutIcon} from '@heroicons/react/24/solid'
-import {PackPicker,OpenSeat,reservation} from './SiGame.jsx'
+import {Spectator,PackPicker,OpenSeat,reservation} from './SiGame.jsx'
 import {AdjustmentsHorizontalIcon,ArrowLeftIcon,LockClosedIcon,CubeIcon} from '@heroicons/react/24/solid'
 import './siHall.css'
 import {useWinter} from './Winter.jsx'
@@ -89,6 +89,8 @@ export function SiHall({create,join,error,busy}){
     .sort((a,b)=>a.title.localeCompare(b.title,'ru',{numeric:true}))
   const choices=list.filter(available)
   const room=code?list.find(r=>r.code===code):list.find(r=>localStorage.getItem('si-seat-'+r.code))
+  const [ticket,watch]=useState(null)
+  if(ticket)return <Spectator ticket={ticket} exit={()=>watch(null)}/>
   const resume=room&&localStorage.getItem('si-seat-'+room.code)
   return <main className={'sh sh-hall'+(winter&&!setup?' winter-hall':'')}>
     {setup?<Setup {...{config,name,setName,create,error,busy}} close={()=>open(false)}/>:<>
@@ -116,6 +118,7 @@ export function SiHall({create,join,error,busy}){
           <Field label="Ваше имя" value={name} onChange={setName} maxLength={20} required={!resume&&!profile}/>
           {room.locked&&<label>Пароль<input type="password" name="password" maxLength={64} placeholder="При возврате можно пропустить"/></label>}
           {error&&<p role="alert">{error}</p>}
+          {room.started&&<button type="button" className="sh-go" onClick={e=>watch({code:room.code,password:e.currentTarget.form.elements.password?.value||''})}>Смотреть игру</button>}
           <button className="sh-go" disabled={busy}>{resume?'Вернуться':'Войти'}</button>
         </form>:code&&config&&!query&&!free?<p>Комната {code} недоступна.</p>:null}
       </article>
@@ -128,6 +131,7 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
   const [presenter,...players]=si.seats
   const [tab,open]=useState('')
   const [notice,warn]=useState('')
+  const [bot,configureBot]=useState(false)
   const [copied,mark]=useState(false)
   const portraits=usePortraits({instance:'waiting',portraitVersion:si.portraitVersion},room,api)
   const connected=si.seats.filter(p=>p?.connected&&!p.host)
@@ -176,14 +180,27 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
           <h1>{si.title}</h1>
           <p>Пакет · {si.pack}</p>
           <button onClick={copy}>{copied?'Ссылка скопирована':'Пригласить игроков'}</button>
-          {data.is_host&&si.count<si.capacity&&<button className="sw-bot" onClick={()=>send({add_bot:true})}>Добавить бота</button>}
+          {data.is_host&&si.count<si.capacity&&<button className="sw-bot" onClick={()=>configureBot(true)}>Добавить бота</button>}
+          {bot&&<div style={{position:'fixed',inset:0,background:'#071626aa',display:'grid',placeItems:'center',zIndex:4000}}>
+            <form style={{background:'var(--paper)',padding:22,borderRadius:18,display:'grid',gap:12}} onSubmit={async e=>{
+              e.preventDefault()
+              const {skill,styleName,present}=e.currentTarget.elements
+              if(await send({add_bot:true,skill:skill.value,style:styleName.value,present:present.checked}))configureBot(false)
+            }}>
+              <strong>Новый бот</strong>
+              <select aria-label="Сложность" name="skill" defaultValue="normal"><option value="easy">Новичок</option><option value="normal">Знаток</option><option value="expert">Эксперт</option></select>
+              <select aria-label="Характер" name="styleName" defaultValue="balanced"><option value="careful">Осторожный</option><option value="balanced">Уравновешенный</option><option value="bold">Азартный</option></select>
+              <label><input type="checkbox" name="present" disabled={presenter.bot}/> Кабан-ведущий</label>
+              <small>Ведущий читает вопросы и проверяет письменные ответы.</small>
+              <button>Добавить</button><button type="button" onClick={()=>configureBot(false)}>Отмена</button>
+            </form></div>}
           {si.voice&&<a href={si.voice} target="_blank" rel="noreferrer">Голосовой чат ↗</a>}
         </div>
       </div>
       {(notice||error)&&<div className="sw-alert" role="alert">{notice||error}</div>}
       <div className="si-actions si-bar">
         {data.is_host&&<select aria-label="Ведущий" value="0" onChange={e=>send({seat:+e.target.value})}>
-          {si.seats.map((p,i)=>p&&!p.bot&&(i===0||p.connected)&&<option key={i} value={i}>{i===0?'Ведущий · ':'Назначить · '}{p.name}</option>)}
+          {si.seats.map((p,i)=>p&&(i===0||(!p.bot&&p.connected))&&<option key={i} value={i}>{i===0?'Ведущий · ':'Назначить · '}{p.name}</option>)}
         </select>}
         <button disabled={busy} onClick={data.is_host?()=>start('sigame'):toggleReady}>
           {data.is_host?'Начать игру':data.me_ready?'Отменить готовность':'Я готов'}

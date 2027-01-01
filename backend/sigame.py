@@ -273,6 +273,8 @@ def advance(g, phase, seconds=None, reading=0):
     # Version each turn so a delayed click can't judge a different player.
     g['round'] += 1
     g['phase'] = phase
+    if phase in ('bet','picking','remove'):
+        g['decisions'] = {}
     g.pop('draw_at',None)
     g.pop('buzzers',None)
     if phase != 'judge':
@@ -302,6 +304,10 @@ def update(room):
     timers = g.setdefault('timers', DEFAULT_TIMERS.copy())
     if 'written' not in timers:
         g['timers'] = timers = {**DEFAULT_TIMERS, **timers}
+    if g.get('vote'):
+        if time.time()>=g['vote']['until']:
+            settle(g)
+        return
     if g['phase'] == 'judge' and not g['deadline']:
         advance(g, 'judge')
     if g['phase'] == 'board' and not g['deadline']:
@@ -310,6 +316,10 @@ def update(room):
     if g.get('paused'):
         return
     now = time.time()
+    if auto_host(room):
+        g['timers'].update(written=1,managed=0)
+        if moderator(room,now):
+            return
     if g.get('draw_at') and now >= g['draw_at']:
         g['actor'] = random.choice(g['buzzers'])
         g['tried'].append(g['actor'])
@@ -359,7 +369,7 @@ def reading_left(g, now):
 
 def next_round(room):
     g = room['party']
-    if g.get('paused') or g['phase'] != 'result':
+    if g.get('vote') or g.get('paused') or g['phase'] != 'result':
         raise ValueError('Вопрос ещё не завершён')
     g.update(bets={}, answers={}, verdicts={})
     target = g.pop('pending_presenter', None)
@@ -406,6 +416,7 @@ def highlight(g, cell, automatic=False):
 
 
 def select(g, cell, automatic=False):
+    g['decisions']={}
     g['picked_at'] = time.time()
     g['picked_by'] = 'Автовыбор' if automatic else g['eligible'][g['chooser']]
     g['used'].append(cell)
@@ -478,12 +489,123 @@ def start_decision(g, start):
     g['deadline'] = start + g['duration']
 
 
+def auto_host(room):
+    return room['party']['presenter'] in (room.get('si') or {}).get('bots', [])
+
+
+def matches(q, reply):
+    def normal(s):
+        return ''.join(c for c in s.casefold().replace('ё','е') if c.isalnum() or c in '+-')
+    text = normal(reply or '')
+    return bool(text and any(text == normal(a) for a in q['answer'].split(' / ')))
+
+
+def moderator(room, now):
+    g = room['party']
+    phase = g['phase']
+    if phase == 'judge' and g['deciding']:
+        judge(room, 'yes' if matches(current(g), g['reply']) else 'no')
+        return True
+    if phase == 'review':
+        for i, t in enumerate(g['scores']):
+            if t not in g['verdicts']:
+                good = matches(current(g), g['answers'].get(t))
+                apply_action(room, g['presenter'], 'yes' if good else 'no', str(i))
+        return True
+    if phase == 'bet' and len(g['bets']) == len(g['scores']):
+        advance(g,'write')
+        return True
+    return False
+
+
+def record(g, target, correct, before, price, reply):
+    g['last_question']=current(g)['question']
+    g['last_answer']=current(g)['answer']
+    g.setdefault('decisions',{})[target] = dict(correct=correct, before=before, price=price,
+        delta=g['scores'][target]['score']-before, reply=reply or '', chooser=g['chooser'],
+        penalty=price if g['ending'] or g['kind']=='stakeAll' or (g['kind']!='noRisk' and g['timers'].get('deduct',1)) else 0)
+
+
+def jury(room, subject):
+    g = room['party']
+    si = room.get('si') or {}
+    return [t for t in [*g['scores'],g['presenter']] if t!=subject and t not in si.get('bots',[])
+            and (not si or time.time()-si['seen'].get(t,0)<25)]
+
+
+def settle(g):
+    vote = g.pop('vote')
+    t = vote['subject']
+    d = g['decisions'][t]
+    accepted = sum(vote['votes'].values())*2 > len(vote['jury']) and t in g['scores']
+    d['closed'] = True
+    if accepted:
+        correction = (-d['penalty'] if d['correct'] else d['price']) - d['delta']
+        g['scores'][t]['score'] += correction
+        verdict = 'no' if d['correct'] else 'yes'
+        if t in g['verdicts']:
+            g['verdicts'][t] = verdict
+        elif verdict=='yes':
+            g['chooser'] = t
+        elif g['chooser']==t and d['chooser'] in g['scores']:
+            g['chooser'] = d['chooser']
+    log(g, 'Апелляция принята' if accepted else 'Решение осталось в силе')
+    g['round'] += 1
+    delay=time.time()-vote['started']
+    for key in ('deadline','round_end','bot_at'):
+        if g.get(key): g[key]+=delay
+
+
+def challenge(room, token, kind, value):
+    g = room['party']
+    vote = g.get('vote')
+    if kind=='vote':
+        if not vote or token not in vote['jury'] or token in vote['votes'] or value not in ('yes','no'):
+            raise ValueError('Голос недоступен')
+        vote['votes'][token] = value=='yes'
+        if len(vote['votes'])==len(vote['jury']):
+            settle(g)
+        return
+    if vote or g['phase'] not in ('board','result','finished') or token not in g['scores'] or g.get('paused'):
+        raise ValueError('Апелляция недоступна')
+    if value not in map(str,range(len(g['scores']))):
+        raise ValueError('Выберите ответ')
+    t = list(g['scores'])[int(value)]
+    d = g.get('decisions',{}).get(t)
+    voters = jury(room,t)
+    if not d or d.get('closed') or d['correct']==(token==t) or not voters:
+        raise ValueError('Нет права на пересмотр или нет судей')
+    g['vote'] = dict(subject=t, jury=voters, votes={}, started=time.time(), until=time.time()+20)
+    g['round'] += 1
+    log(g,'Апелляция · '+g['scores'][t]['name'])
+
+
+def ballot_view(room,g,token,data):
+    if g['phase'] not in ('board','result','finished'):
+        return
+    vote=g.get('vote')
+    if vote:
+        t=vote['subject']
+        d=g['decisions'][t]
+        data['vote']=dict(question=g['last_question'],answer=g['last_answer'],name=g['scores'].get(t,{}).get('name','Игрок'), reply=d['reply'],
+            correct=d['correct'],yes=sum(vote['votes'].values()),count=len(vote['votes']),
+            total=len(vote['jury']),left=max(0,math.ceil(vote['until']-time.time())),
+            canVote=token in vote['jury'] and token not in vote['votes'])
+    elif token in g['scores']:
+        data['appeals']=[dict(index=i,name=g['scores'][t]['name'],correct=d['correct'])
+            for i,t in enumerate(g['scores']) if (d:=g.get('decisions',{}).get(t))
+            and not d.get('closed') and d['correct']!=(token==t) and jury(room,t)]
+
+
+
 def judge(room, kind):
     g = room['party']
     scores = g['scores']
     actor = g['actor']
+    before = scores[actor]['score']
     if kind == 'yes' or (g['kind'] != 'noRisk' and g['timers'].get('deduct',1)):
         scores[actor]['score'] += g['price'] if kind == 'yes' else -g['price']
+    record(g,actor,kind=='yes',before,g['price'],g.get('reply'))
     if kind == 'yes':
         g['chooser'] = actor
     if kind == 'no' and g['kind']=='simple' and (set(room['players']) | {room['host']}).intersection(scores).difference(g['tried']):
@@ -515,14 +637,19 @@ def bot_step(room, now):
     for t in bots:
         if t not in g['scores']:
             continue
+        p=room['players'].get(t,{})
+        skill={'easy':.35,'normal':.7,'expert':.91}[p.get('skill','normal')]
+        risk={'careful':.3,'balanced':.58,'bold':.9}[p.get('style','balanced')]
         if phase=='board' and t==g['chooser']:
             board = g['pack']['boards'][g['board']]
-            highlight(g,random.choice([i for i in range(len(board)) if i not in g['used']]))
+            free=[i for i in range(len(board)) if i not in g['used']]
+            free.sort(key=lambda i:board[i]['price'])
+            highlight(g,free[0] if risk<.5 else free[-1] if risk>.8 else random.choice(free))
             return
         if phase=='buzz' and t not in g['tried']:
-            return apply_action(room,t,'buzz' if random.random()<.58 else 'pass','')
+            return apply_action(room,t,'buzz' if random.random()<risk else 'pass','')
         if phase=='judge' and t==g['actor'] and not g['deciding']:
-            g['reply'] = current(g)['answer'] if random.random()<.7 else 'Не знаю'
+            g['reply'] = current(g)['answer'] if random.random()<skill else 'Не знаю'
             start_decision(g,now)
             return
         if phase=='give' and t==g['chooser']:
@@ -534,9 +661,9 @@ def bot_step(room, now):
                 return apply_action(room,t,'remove',str(random.choice(g['finals'])))
             return auction(g,'pass' if g['leader'] else 'bid',str(g['price']))
         if phase=='bet' and t not in g['bets']:
-            g['bets'][t] = max(0,g['scores'][t]['score']//2)
+            g['bets'][t] = max(0,int(g['scores'][t]['score']*risk))
         if phase=='write' and t not in g['answers']:
-            answer = current(g)['answer'] if random.random()<.55 else 'Не знаю'
+            answer = current(g)['answer'] if random.random()<skill else 'Не знаю'
             apply_action(room,t,'write',answer)
             if g['phase']!='write':
                 return
@@ -554,6 +681,10 @@ def action(room, token, kind, value):
 def apply_action(room, token, kind, value):
     g = room['party']
     host = token == g['presenter']
+    if kind in ('appeal','vote'):
+        return challenge(room,token,kind,value)
+    if g.get('vote') and kind!='chat':
+        raise ValueError('Идёт голосование')
     if kind == 'timer' and (host or token == room['host']):
         return configure(g, value)
     if kind in ('score','presenter','turn'):
@@ -566,7 +697,7 @@ def apply_action(room, token, kind, value):
         g.setdefault('chat', []).append(dict(name=author, text=value.strip()[:240], host=host))
         g['chat'] = g['chat'][-30:]
         return
-    if host and kind == 'pause' and phase != 'finished':
+    if (host or (auto_host(room) and token==room['host'])) and kind == 'pause' and phase != 'finished':
         now = time.time()
         if g.get('paused'):
             for key in ('round_end','draw_at','bot_at'):
@@ -655,8 +786,10 @@ def apply_action(room, token, kind, value):
     elif phase == 'review' and host and kind in ('yes', 'no') and target:
         if target in g['verdicts'] or (kind == 'yes' and target not in g['answers']):
             raise ValueError('Ответ недоступен')
+        before=scores[target]['score']
         g['verdicts'][target] = kind
         scores[target]['score'] += g['bets'].get(target, 0) * (1 if kind == 'yes' else -1)
+        record(g,target,kind=='yes',before,g['bets'].get(target,0),g['answers'].get(target))
         if len(g['verdicts']) == len(scores):
             advance(g, 'finished' if g['ending'] else 'result')
     else:
@@ -669,7 +802,7 @@ def view(room, token):
     phase = g['phase']
     host = g['presenter'] == token
     reveal = phase == 'review' or (phase in ('finished','result') and bool(g['verdicts']))
-    now = g.get('paused') or time.time()
+    now = (g.get('vote') or {}).get('started') or g.get('paused') or time.time()
     left = max(0, (g['deadline'] or 0) - now)
     if phase=='buzz' and g.get('draw_at'):
         left = g.get('buzz_left',left)
@@ -685,6 +818,8 @@ def view(room, token):
             row.update(bet=g['bets'].get(t, 0), answer=g['answers'].get(t), verdict=g['verdicts'].get(t))
         rows.append(row)
     data = {k: g[k] for k in ('instance','round','phase','used','board','ending')}
+    data['autoHost']=auto_host(room)
+    ballot_view(room,g,token,data)
     pack = g['pack']
     data.update(pack=pack['name'], boards=len(pack['boards']), hasFinal=bool(pack['finals']))
     data.update(hostName=g['presenter_name'], isPresenter=host, isOwner=token==room['host'],

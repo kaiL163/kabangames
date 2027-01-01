@@ -68,7 +68,7 @@ def waiting(room, token):
         host = t == room['host']
         p = room['players'].get(t,{})
         result.append(dict(name=room['host_name'] if host else p['name'],
-                           id=p.get('public_id'), bot=bool(p.get('bot')), host=host, me=t==token,
+                           id=p.get('public_id'), skill=p.get('skill'), style=p.get('style'), bot=bool(p.get('bot')), host=host, me=t==token,
                            connected=online(si,t), reservedSeconds=remaining(si,t), score=si.get('points',{}).get(t,0),
                            chooser=t==si.get('first'), ready=host or bool(room['ready'].get(t))))
     return dict(seats=result, chat=si.get('chat',[]), portraitVersion=si.get('portrait_version',0))
@@ -90,18 +90,24 @@ def summary(code, room):
                 pack=((g or si).get('pack') or {}).get('name','Разминка'))
 
 
-def add_bot(room):
+def add_bot(room, skill='normal', style='balanced', present=False):
     si = room['si']
     if len(room['players']) >= si['capacity']:
         raise HTTPException(409,'Нет свободных мест')
     names = {p['name'].casefold() for p in room['players'].values()} | {room['host_name'].casefold()}
     name = next(f'Бот {i}' for i in range(1,18) if f'бот {i}' not in names)
+    if present:
+        name='Профессор Кабан' if 'профессор кабан' not in names else name
     token = secrets.token_urlsafe(32)
-    room['players'][token] = dict(name=name, seen=time.monotonic(), bot=True)
+    room['players'][token] = dict(name=name, seen=time.monotonic(), bot=True,skill=skill,style=style)
     room['ready'][token] = True
     si['accounts'][token] = None
     si.setdefault('bots',[]).append(token)
     seats(room)
+    if present:
+        move_presenter(room,token)
+        si['timers'].update(written=1,managed=0)
+        si['portrait_version']=si.get('portrait_version',0)+1
 
 
 def online(si, token):

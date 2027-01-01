@@ -11,7 +11,7 @@ from pathlib import Path
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import Response, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from typing import Annotated, Literal
@@ -151,7 +151,7 @@ async def persist_rooms(request: Request, call_next):
     if request.url.path.startswith(('/api/account/', '/api/admin/')):
         response.headers['Cache-Control'] = 'private, no-store'
         return response
-    should_save = request.url.path not in ('/api/state', '/api/party/media', '/api/party/portraits') or getattr(request.state, 'colonist_moved', False) or getattr(request.state, 'monopoly_moved', False)
+    should_save = request.url.path not in ('/api/state', '/api/si/voice', '/api/party/media', '/api/party/portraits') or getattr(request.state, 'colonist_moved', False) or getattr(request.state, 'monopoly_moved', False)
     if request.method == 'POST' and request.url.path.startswith('/api/') and should_save:
         mark_dirty()
     return response
@@ -1057,6 +1057,9 @@ async def writing_next(body: Credentials):
 
 class SIWaitingAction(Credentials):
     add_bot: bool = False
+    skill: Literal['easy','normal','expert']='normal'
+    style: Literal['careful','balanced','bold']='balanced'
+    present: bool=False
     control: Literal['timer','turn','score'] | None = None
     value: str = Field(default='',max_length=64)
     message: str = Field(default='',max_length=240)
@@ -1095,7 +1098,7 @@ async def si_waiting(body: SIWaitingAction):
         elif body.add_bot:
             if not host:
                 raise HTTPException(403,'Только хост добавляет ботов')
-            si_rooms.add_bot(room)
+            si_rooms.add_bot(room,body.skill,body.style,body.present)
         elif body.seat is not None:
             slots = si_rooms.seats(room)
             if not host or body.seat>=len(slots) or slots[body.seat] in si.get('bots',[]) or not si_rooms.online(si,slots[body.seat]):
@@ -1293,6 +1296,51 @@ async def si_portraits(body: SIPortraits, request: Request):
     return {'version': g.get('portrait_version', 0), 'images': images}
 
 
+watchers = {}
+
+def is_watcher(room,token):
+    g=room.get('party')
+    return bool(g and watchers.get(token)==g.get('instance') and token in watchers)
+
+
+class Watch(BaseModel):
+    version: int=-1
+    code: str=Field(max_length=4)
+    password: str=Field(default='',max_length=128)
+    token: str=Field(default='',max_length=128)
+
+
+@app.post('/api/si/watch')
+async def watch(body: Watch,request:Request):
+    accounts.require_same_origin(request)
+    room=get_room(body.code)
+    si=room.get('si')
+    g=room.get('party')
+    if not si or not g or g['id']!='sigame':
+        raise HTTPException(409,'Трансляция закончилась')
+    token=body.token
+    if not token:
+        if si['key']:
+            candidate=await asyncio.to_thread(si_rooms.digest,body.password,si['salt'])
+            if not secrets.compare_digest(candidate,si['key']):
+                raise HTTPException(403,'Неверный пароль комнаты')
+        if len(watchers)>=2048:
+            raise HTTPException(429,'Слишком много зрителей')
+        token=secrets.token_urlsafe(32)
+        watchers[token]=g['instance']
+        asyncio.get_running_loop().call_later(21600,watchers.pop,token,None)
+    if not is_watcher(room,token):
+        raise HTTPException(403,'Войдите в трансляцию заново')
+    view=party.sigame.view(room,token)
+    view.update(spectating=True,chat=[],reserves=[],presenterId=None)
+    for row in view['scores']:
+        row.pop('publicId',None)
+    result=dict(game=view,token=token)
+    if not body.token or body.version!=view['portraitVersion']:
+        result['images']=g.get('portraits',{})
+    return result
+
+
 # Keep only short-lived media chunks outside the persisted room state.
 si_media = {}
 
@@ -1307,10 +1355,72 @@ class SIChunk(Credentials):
     last: bool = False
 
 
+class VoiceRequest(Credentials):
+    instance: str = Field(max_length=40)
+    board: int
+    cell: int
+    offset: int = Field(default=0, ge=0, le=4000)
+
+
+_voice_jobs = {}
+
+
+async def fetch_voice(text):
+    import httpx
+    async with httpx.AsyncClient(timeout=6) as client:
+        try:
+            r = await client.post(os.environ['SI_VOICE_URL'], json=text)
+            if r.status_code == 200 and r.content.startswith(b'RIFF'):
+                return r.content
+        except httpx.HTTPError:
+            pass
+
+
+@app.post('/api/si/voice')
+async def question_voice(body: VoiceRequest):
+    room = get_room(body.code)
+    if not is_watcher(room, body.token):
+        authenticate(room, body.token)
+    g = room.get('party')
+    if (not g or g['id'] != 'sigame' or body.instance != g['instance']
+            or g['phase'] not in ('buzz', 'judge', 'write')
+            or body.board != g['board'] or body.cell != party.sigame.cell_id(g)):
+        raise HTTPException(409, 'Вопрос недоступен')
+    text = party.sigame.current(g)['question'].strip()
+    # Only permit offsets reached by walking the same deterministic word boundaries.
+    start = end = 0
+    while end < len(text):
+        start = end
+        end = min(len(text), start + 140)
+        if end < len(text):
+            split = text.rfind(' ', start + 70, end)
+            if split != -1:
+                end = split + 1
+        if start >= body.offset:
+            break
+    if start != body.offset:
+        raise HTTPException(409, 'Фрагмент недоступен')
+    following = end if end < len(text) else 0
+    text = text[start:end]
+    if not os.getenv('SI_VOICE_URL') or not text:
+        return Response(status_code=204)
+    if text not in _voice_jobs:
+        if len(_voice_jobs) >= 24 or sum(not j.done() for j in _voice_jobs.values()) >= 3:
+            return Response(status_code=204)
+        _voice_jobs[text] = asyncio.create_task(fetch_voice(text))
+        asyncio.get_running_loop().call_later(35, _voice_jobs.pop, text, None)
+    audio = await asyncio.shield(_voice_jobs[text])
+    if not audio:
+        return Response(status_code=204)
+    return Response(audio, media_type='audio/wav', headers={'Cache-Control': 'private, no-store',
+                                                                  'X-Next-Offset': str(following)})
+
+
 @app.post('/api/party/media')
 async def si_chunk(body: SIChunk):
     room = get_room(body.code)
-    authenticate(room, body.token)
+    if body.data is not None or not is_watcher(room,body.token):
+        authenticate(room, body.token)
     g = room.get('party')
     if not g or g['id'] != 'sigame' or body.instance != g['instance']:
         raise HTTPException(409, 'Партия сменилась')
