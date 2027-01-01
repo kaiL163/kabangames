@@ -18,6 +18,7 @@ partial class Client {
     bool installed;
     bool installNow;
     void WatchUpdates(){
+        ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
         installed=File.Exists(Path.Combine(Application.StartupPath,"installed.flag"));
         updateTimer.Tick+=async delegate{await CheckUpdate();};
         FormClosed+=delegate{
@@ -90,3 +91,4 @@ partial class Client {
         }catch(Exception e){MessageBox.Show("Не удалось запустить обновление: "+e.Message);}
     }
 }
+

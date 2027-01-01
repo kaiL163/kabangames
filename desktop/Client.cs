@@ -11,7 +11,7 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("SiGame")]
 [assembly: AssemblyCompany("Kaban Games")]
 [assembly: AssemblyProduct("Kaban Games • SiGame")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
 
 partial class Client : Form {
     const string OriginUrl = "https://games.kaban4ik.xyz";
@@ -128,6 +128,7 @@ partial class Client : Form {
         }
     }
 }
+
 
 
 

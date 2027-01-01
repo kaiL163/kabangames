@@ -1,7 +1,7 @@
 ﻿[Setup]
 AppId=KabanGames.SiGame
 AppName=Kaban Games — SiGame
-AppVersion=1.3.0
+AppVersion=1.3.1
 AppPublisher=Kaban Games
 AppPublisherURL=https://games.kaban4ik.xyz/sigame
 DefaultDirName={localappdata}\Programs\Kaban Games\SiGame
@@ -32,6 +32,7 @@ Name: "{userprograms}\Kaban Games\SiGame"; Filename: "{app}\SiGame.exe"
 Name: "{userdesktop}\SiGame"; Filename: "{app}\SiGame.exe"; Tasks: desktopicon
 [Run]
 Filename: "{app}\SiGame.exe"; Description: "Запустить SiGame"; Flags: nowait postinstall skipifsilent
+
 
 
 
