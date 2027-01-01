@@ -7,6 +7,7 @@ import {ArrowRightStartOnRectangleIcon,ChatBubbleOvalLeftIcon,UserGroupIcon,Arro
 import {PackPicker,OpenSeat,reservation} from './SiGame.jsx'
 import {AdjustmentsHorizontalIcon,ArrowLeftIcon,LockClosedIcon,CubeIcon} from '@heroicons/react/24/solid'
 import './siHall.css'
+import {useWinter} from './Winter.jsx'
 
 export const clocks={
   choice:'Выбор вопроса',remove:'Удаление темы',give:'Передача вопроса',answer:'Нажатие кнопки',
@@ -60,6 +61,7 @@ function Setup({config,name,setName,create,close,error,busy}){
 
 export function SiHall({create,join,error,busy}){
   const {profile}=useAccount(),[params]=useSearchParams()
+  const winter=useWinter()
   const [config,load]=useState(null),[offline,fail]=useState(false),[setup,open]=useState(false)
   const [query,search]=useState(''),[code,select]=useState(params.get('code')?.toUpperCase()),[free,filter]=useState(false)
   const [nick,setName]=useState(null)
@@ -85,7 +87,7 @@ export function SiHall({create,join,error,busy}){
   const choices=list.filter(available)
   const room=code?list.find(r=>r.code===code):list.find(r=>localStorage.getItem('si-seat-'+r.code))
   const resume=room&&localStorage.getItem('si-seat-'+room.code)
-  return <main className="sh sh-hall">
+  return <main className={'sh sh-hall'+(winter&&!setup?' winter-hall':'')}>
     {setup?<Setup {...{config,name,setName,create,error,busy}} close={()=>open(false)}/>:<>
     <header className="sh-tools">
       <Link to="/" title="На сайт" aria-label="На сайт"><ArrowLeftIcon/></Link>
