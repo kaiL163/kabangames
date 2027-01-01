@@ -76,6 +76,13 @@ jobs:
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8000/api/health > /dev/null; then
               echo "Site is responding."
+              # Retire only the former SiGame narration service.
+              for old in $(docker ps -aq --filter label=com.docker.compose.project=sbor --filter label=com.docker.compose.service=voice); do
+                docker rm -f "$old"
+              done
+              if docker image inspect sbor-voice:latest >/dev/null 2>&1; then
+                docker image rm sbor-voice:latest
+              fi
               rm -f "$archive"
               # Keep the current release and the four newest others so the disk does not fill up.
               ls -1dt /opt/sbor-releases/*/ | grep -vxF "$release/" | tail -n +5 | xargs -r rm -rf
