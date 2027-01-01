@@ -1,3 +1,4 @@
+import {Friends} from './SiSocial.jsx'
 import {TimingSettings} from './SiTiming.jsx'
 import React,{useEffect,useRef,useState} from 'react'
 import {ChatBubbleOvalLeftIcon,UserGroupIcon,InformationCircleIcon,Cog6ToothIcon,PaperAirplaneIcon,PauseIcon,PlayIcon,CameraIcon,XMarkIcon} from '@heroicons/react/24/solid'
@@ -165,7 +166,7 @@ export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,manag
     </>}
     {tab==='players'&&<People {...{g,images,busy,send,managePlayer}}/>}
     <div className="si-log si-settings" hidden={tab!=='settings'}>
-      <CameraStrip/>
+      <CameraStrip inline/><Friends room={room}/>
       <TimingSettings {...{g,bindings,send,busy,theme,setTheme}}/>
       {mine!=null&&<>
         <h3>Аватарка SiGame</h3>

@@ -1,3 +1,4 @@
+import {Library} from './SiSocial.jsx'
 import {useSiTheme,TimeBar,useGameClock,useBindings,keyName} from './SiTiming.jsx'
 import {GlobeAltIcon,MusicalNoteIcon,FilmIcon,TrophyIcon,BookOpenIcon,CalculatorIcon,BeakerIcon,StarIcon,SunIcon,MapIcon,CakeIcon,LanguageIcon,PuzzlePieceIcon,AcademicCapIcon,FireIcon} from '@heroicons/react/24/solid'
 import {ArrowRightStartOnRectangleIcon,ChatBubbleOvalLeftIcon,ArrowsPointingOutIcon,ArrowsPointingInIcon} from '@heroicons/react/24/solid'
@@ -62,7 +63,7 @@ export function PackPicker({pack,setPack}){
   return <section className="si-picker">
     <strong>{p?p.name:pack?.error|| (pack?.pending?'Читаем пак…':'Разминка · 25 вопросов + финал')}</strong>
     {p&&<p>Раундов — {p.boards.length}, вопросов — {p.boards.flat().length}, пропущено — {pack.skipped}. {p.finals.length?'Тем в финале — '+p.finals.length+'.':'Без финала.'}</p>}
-    <label>Свой пак .siq<input type="file" accept=".siq" disabled={pack?.pending&&!pack.error} onChange={pick}/></label>
+    <Library setPack={setPack}/><label>Свой пак .siq<input type="file" accept=".siq" disabled={pack?.pending&&!pack.error} onChange={pick}/></label>
     {pack&&<button type="button" disabled={pack.pending&&!pack.error} onClick={()=>setPack(null)}>Встроенный набор</button>}
     <small>Аукцион, кот, без риска и ставки всех игроков. Медиа до 24 МБ на файл. Оставь вкладку открытой для передачи файлов.</small>
   </section>

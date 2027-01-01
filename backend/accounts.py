@@ -40,6 +40,14 @@ CREATE TABLE IF NOT EXISTS account_sessions (
     expires_at timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS account_sessions_expiry ON account_sessions(expires_at);
+CREATE TABLE IF NOT EXISTS si_friends (
+    a bigint REFERENCES accounts(id) ON DELETE CASCADE,
+    b bigint REFERENCES accounts(id) ON DELETE CASCADE,
+    sender bigint NOT NULL,
+    accepted boolean NOT NULL DEFAULT false,
+    messages jsonb NOT NULL DEFAULT '[]',
+    PRIMARY KEY (a,b), CHECK (a<b)
+);
 ALTER TABLE accounts ALTER COLUMN password_hash DROP NOT NULL;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS sigame_avatar text;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS admin_role text

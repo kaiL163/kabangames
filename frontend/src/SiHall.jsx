@@ -1,3 +1,4 @@
+import {Friends} from './SiSocial.jsx'
 import {ThemeToggle} from './Theme.jsx'
 import React,{useEffect,useState} from 'react'
 import {Link,useSearchParams} from 'react-router-dom'
@@ -65,6 +66,7 @@ export function SiHall({create,join,error,busy}){
   const winter=useWinter()
   const [config,load]=useState(null),[offline,fail]=useState(false),[setup,open]=useState(false)
   const [query,search]=useState(''),[code,select]=useState(params.get('code')?.toUpperCase()),[free,filter]=useState(false)
+  useEffect(()=>{select(params.get('code')?.toUpperCase());search('');filter(false)},[params])
   const [nick,setName]=useState(null)
   const name=nick??profile?.nickname??(import.meta.env.MODE==='desktop'?localStorage.getItem('si-local-name')||'':'')
   useEffect(()=>{
@@ -94,7 +96,7 @@ export function SiHall({create,join,error,busy}){
       <Link to="/" title={import.meta.env.MODE==='desktop'?'В меню':'На сайт'} aria-label={import.meta.env.MODE==='desktop'?'В меню':'На сайт'}><ArrowLeftIcon/></Link>
       <strong>Игры ({list.length})</strong>
       <input type="search" aria-label="Поиск комнат" placeholder="Поиск комнат" value={query} onChange={e=>search(e.target.value)}/>
-      <ThemeToggle/>
+      <ThemeToggle/><Friends/>
       <button className="sh-filter" aria-label="Только свободные комнаты без пароля" title="Только свободные комнаты без пароля" aria-pressed={free} onClick={()=>filter(!free)}><AdjustmentsHorizontalIcon/></button>
       <button className="sh-random" aria-label="Случайная комната" title="Случайная свободная комната" disabled={!choices.length}
         onClick={()=>select(choices[Math.floor(Math.random()*choices.length)].code)}><CubeIcon/></button>

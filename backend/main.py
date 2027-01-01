@@ -1106,6 +1106,108 @@ async def si_waiting(body: SIWaitingAction):
         return {'ok':True}
 
 
+# Short-lived WebRTC signalling. SDP and ICE are never part of a room snapshot.
+rtc_sessions = {}
+
+class RTCEvent(BaseModel):
+    to: str = Field(max_length=64)
+    kind: Literal['offer','answer','ice']
+    data: str = Field(max_length=12000)
+
+class RTCPoll(Credentials):
+    session: str = Field(pattern=r'^[a-zA-Z0-9-]{12,64}$')
+    events: list[RTCEvent] = Field(default_factory=list,max_length=64)
+    mic: bool = False
+    video: bool = False
+    viewer: bool = False
+
+@app.post('/api/rtc')
+async def rtc(body: RTCPoll,request: Request):
+    accounts.require_same_origin(request)
+    room=get_room(body.code)
+    host=authenticate(room,body.token)
+    now=time.monotonic()
+    group=room['video_room']
+    for key,peer in list(rtc_sessions.items()):
+        if now-peer['seen']>14:
+            del rtc_sessions[key]
+    peers={k[1]:p for k,p in rtc_sessions.items() if k[0]==group and
+           (p['token']==room['host'] or p['token'] in room['players']) and
+           p['token'] not in (room.get('si') or {}).get('left',{})}
+    key=(group,body.session)
+    own=rtc_sessions.get(key)
+    if own and own['token']!=body.token:
+        raise HTTPException(403,'Недоступный сеанс')
+    if not own:
+        # A separate receive-only session may display the camera wall.
+        for sid,p in list(peers.items()):
+            if p['token']==body.token and p['viewer']==body.viewer:
+                rtc_sessions.pop((group,sid),None)
+                del peers[sid]
+        own=rtc_sessions[key]=dict(token=body.token,queue=[],viewer=body.viewer)
+    if own['viewer']!=body.viewer:
+        raise HTTPException(409,'Смена режима')
+    camera=room.setdefault('host_camera_id',secrets.token_hex(12)) if host else room['players'][body.token].setdefault('camera_id',secrets.token_hex(12))
+    own.update(seen=now, camera=camera, active=not body.viewer and (body.video or body.mic))
+    for event in body.events:
+        target=peers.get(event.to)
+        if target and target is not own and len(target['queue'])<128:
+            target['queue'].append(dict(sender=body.session,kind=event.kind,data=event.data))
+    messages,own['queue']=own['queue'],[]
+    return dict(messages=messages, peers=[dict(id=sid,camera=p['camera'],viewer=p['viewer'])
+        for sid,p in peers.items() if p is not own and (own['active'] or p['active'])])
+
+class FriendRequest(BaseModel):
+    action: Literal['list','add','accept','remove','invite','message']='list'
+    username: str = Field(default='',max_length=24)
+    text: str = Field(default='',max_length=300)
+    code: str = Field(default='',max_length=4)
+    token: str = Field(default='',max_length=128)
+
+presence={}
+
+@app.post('/api/si/friends')
+async def friends(body: FriendRequest,request: Request):
+    accounts.require_same_origin(request)
+    if not await accounts.current_profile(request):
+        raise HTTPException(401,'Войдите в аккаунт')
+    uid=request.state.account_id
+    db=accounts.database(request)
+    now=time.monotonic()
+    for k,t in list(presence.items()):
+        if now-t>40: presence.pop(k,None)
+    presence[uid]=now
+    if body.action!='list':
+        other=await db.fetchval('SELECT id FROM accounts WHERE username=$1',body.username.lower())
+        if not other or other==uid:
+            raise HTTPException(400,'Проверь логин друга')
+        a,b=sorted((uid,other))
+        if body.action=='add':
+            await db.execute('INSERT INTO si_friends(a,b,sender) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',a,b,uid)
+        elif body.action=='accept':
+            await db.execute('UPDATE si_friends SET accepted=true WHERE a=$1 AND b=$2 AND sender=$3',a,b,other)
+        elif body.action=='remove':
+            await db.execute('DELETE FROM si_friends WHERE a=$1 AND b=$2',a,b)
+        else:
+            code=''
+            if body.action=='invite':
+                room=get_room(body.code)
+                authenticate(room,body.token)
+                if not room.get('si'): raise HTTPException(400,'Нужна комната SiGame')
+                code=body.code
+            elif not body.text.strip(): raise HTTPException(400,'Пустое сообщение')
+            await db.execute("""UPDATE si_friends SET messages=(messages || jsonb_build_array(
+                jsonb_build_object('by',$3::bigint,'text',$4::text,'code',$5::text)))
+                - CASE WHEN jsonb_array_length(messages)>=30 THEN 0 ELSE 100 END
+                WHERE a=$1 AND b=$2 AND accepted""",a,b,uid,body.text.strip(),code)
+    rows=await db.fetch("""SELECT u.id,u.nickname,u.username,f.sender,f.accepted,f.messages::text AS history
+        FROM si_friends f JOIN accounts u ON u.id=CASE WHEN f.a=$1 THEN f.b ELSE f.a END
+        WHERE f.a=$1 OR f.b=$1 ORDER BY u.username""",uid)
+    return [dict(username=r['username'], nickname=r['nickname'], incoming=r['sender']!=uid,
+        accepted=r['accepted'], online=r['accepted'] and r['id'] in presence,
+        messages=[dict(mine=m['by']==uid,text=m['text'],code=m['code']) for m in json.loads(r['history'])]) for r in rows]
+
+
 class SIAvatar(BaseModel):
     avatar: str = Field(default='', max_length=32768, pattern=r'^(|si-[0-5]|brand|detective|domination|hat|bunker|monopoly|boss|codenames|data:image/jpeg;base64,/9j/[A-Za-z0-9+/]+={0,2})$')
 

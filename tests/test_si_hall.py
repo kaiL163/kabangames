@@ -35,6 +35,29 @@ class HallTests(unittest.TestCase):
             self.assertIn('text/html', response.headers['content-type'])
             self.assertEqual(response.content, (main.static / 'index.html').read_bytes())
 
+    def test_rtc_room_members_only(self):
+        with patch.object(main, 'rtc_sessions', {}):
+            guest = self.player('Guest')
+            a, b = 'host-session-123', 'guest-session-123'
+            self.post('rtc', **self.host, session=a, mic=True)
+            data = self.post('rtc', **guest, session=b, events=[
+                dict(to=a, kind='offer', data='test offer')])
+            self.assertEqual([x['id'] for x in data['peers']], [a])
+            self.assertNotIn(self.host['token'], str(data))
+            result = self.post('rtc', **self.host, session=a, mic=True)
+            self.assertEqual(result['messages'], [dict(sender=b, kind='offer', data='test offer')])
+            self.assertFalse(self.post('rtc', **self.host, session=a)['messages'])
+            self.assertFalse(self.post('rtc', **guest, session=b)['peers'])
+            for payload in [dict(**guest,session=a),dict(code=self.code,token='wrong',session=b)]:
+                self.assertEqual(self.client.post('/api/rtc',json=payload).status_code,403)
+            self.assertNotIn('test offer', str(self.room))
+
+    def test_friends_require_account_and_origin(self):
+        self.assertEqual(self.client.post('/api/si/friends',json={}).status_code,401)
+        self.assertEqual(self.client.post('/api/si/friends',json={},
+            headers={'origin':'https://elsewhere.invalid'}).status_code,403)
+
+
     def test_return_and_privacy(self):
         a,b = self.player('A'),self.player('B')
         hall = self.client.get('/api/si/rooms').json()

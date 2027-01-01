@@ -105,4 +105,4 @@
 :root[data-theme=dark] .sh-hall.winter-hall .sh-go{background:#287458}
 :root[data-theme=dark] .sh-hall [role=alert]{color:#ffb2a1}
 .sh-hall .sh-tools .theme-toggle{width:44px;padding:0;flex:none}
-@media(max-width:740px){.sh-hall .sh-tools .theme-toggle{width:28px}}
+@media(max-width:740px){.sh-hall .sh-tools{flex-wrap:wrap}.sh-hall .sh-tools .theme-toggle{width:28px}}

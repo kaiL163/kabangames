@@ -30,7 +30,7 @@ export function questionTime(q,items,params){
   return end?Math.min(3600,end):null
 }
 
-export async function readPack(file) {
+export async function readPack(file,activate=true) {
   const {ZipReader, BlobReader, TextWriter} = await import('@zip.js/zip.js')
   const reader = new ZipReader(new BlobReader(file), {useWebWorkers:false})
   const entries = new Map((await reader.getEntries()).map(e=>[normalize(e.filename),e]))
@@ -98,7 +98,7 @@ export async function readPack(file) {
   if(!payload.boards.length) throw Error('Нет подходящих вопросов с ответами')
   if(payload.boards.length>12 || payload.boards.some(b=>b.length>100) || new Blob([JSON.stringify(payload)]).size>900000)
     throw Error('Пак слишком большой. Лимит — 12 раундов, 100 вопросов в раунде и 900 КБ текста.')
-  files=assets
+  if(activate)files=assets
   return {payload,skipped}
 }
 
