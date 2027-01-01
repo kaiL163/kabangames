@@ -1,3 +1,5 @@
+import base64
+import hmac
 import asyncio
 import secrets
 import time
@@ -1109,6 +1111,23 @@ async def si_waiting(body: SIWaitingAction):
 # Short-lived WebRTC signalling. SDP and ICE are never part of a room snapshot.
 rtc_sessions = {}
 
+def rtc_servers(camera):
+    host = os.getenv('TURN_HOST')
+    if not host:
+        return []
+    try:
+        secret = Path('/run/turn/key').read_bytes().strip()
+    except OSError:
+        return []
+    if len(secret) != 64:
+        return []
+    # coturn REST authentication. Rotate every 10 minutes for new connections.
+    username = f"{int(time.time()) // 600 * 600 + 7200}:{camera}"
+    password = base64.b64encode(hmac.digest(secret, username.encode(), 'sha1')).decode()
+    return [{'urls': [f'turn:{host}:3478?transport={mode}' for mode in ('udp','tcp')],
+             'username': username, 'credential': password}]
+
+
 class RTCEvent(BaseModel):
     to: str = Field(max_length=64)
     kind: Literal['offer','answer','ice']
@@ -1154,7 +1173,7 @@ async def rtc(body: RTCPoll,request: Request):
         if target and target is not own and len(target['queue'])<128:
             target['queue'].append(dict(sender=body.session,kind=event.kind,data=event.data))
     messages,own['queue']=own['queue'],[]
-    return dict(messages=messages, peers=[dict(id=sid,camera=p['camera'],viewer=p['viewer'])
+    return dict(iceServers=rtc_servers(camera), messages=messages, peers=[dict(id=sid,camera=p['camera'],viewer=p['viewer'])
         for sid,p in peers.items() if p is not own and (own['active'] or p['active'])])
 
 class FriendRequest(BaseModel):

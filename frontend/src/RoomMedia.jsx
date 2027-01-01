@@ -68,10 +68,10 @@ export function RoomMedia({room,viewer=false,children}){
    render({});status('');warn('')
    alive.current={}
    const peers=connections.current,session=crypto.randomUUID(),queue=[]
-   let stopped=false,timer,controller
+   let stopped=false,timer,controller,relays=[]
    function drop(id){peers.get(id)?.pc.close();peers.delete(id)}
    function connect(info){
-     const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]})
+     const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'},...relays]})
      const p={...info,pc,started:Date.now(),stream:new MediaStream(),ice:[]}
      peers.set(info.id,p)
      if(session<info.id)for(const kind of ['audio','video']){
@@ -107,6 +107,7 @@ export function RoomMedia({room,viewer=false,children}){
        }
        if(!res.ok)throw Error()
        const data=await res.json()
+       relays=data.iceServers||[]
        if(stopped)return
        status('')
        for(const [id,p] of peers)if(!data.peers.some(x=>x.id===id)||['failed','closed'].includes(p.pc.connectionState)||(p.pc.connectionState!=='connected'&&Date.now()-p.started>20000)){drop(id);update()}
