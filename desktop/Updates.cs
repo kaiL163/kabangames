@@ -4,78 +4,52 @@ using System.Net;
 using System.Net.Http;
 using System.Drawing;
 using System.Windows.Forms;
-using System.Reflection;
-using System.Text;
-using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Threading.Tasks;
 
 partial class Client {
     const string Channel=OriginUrl+"/images/si-desktop/";
     readonly Timer updateTimer=new Timer{Interval=120000};
+    static string readyEvent;
     bool checking;
-    string pending, digest;
-    bool installed;
-    bool installNow;
+    static bool StartUpdate(){
+        try{
+            if(!File.Exists(Release.Helper)||!Release.Ready())return false;
+            Process.Start(new ProcessStartInfo(Release.Helper,Process.GetCurrentProcess().Id.ToString()){
+                WorkingDirectory=Release.Root,UseShellExecute=false});
+            return true;
+        }catch(Exception e){Debug.WriteLine(e.Message);return false;}
+    }
     void WatchUpdates(){
         ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
-        installed=File.Exists(Path.Combine(Application.StartupPath,"installed.flag"));
         updateTimer.Tick+=async delegate{await CheckUpdate();};
-        FormClosed+=delegate{
-            updateTimer.Dispose();
-            if(pending!=null&&(installed||installNow))LaunchUpdate();
-        };
+        FormClosed+=delegate{updateTimer.Dispose();};
         updateTimer.Start();
         CheckOnStart();
     }
     async void CheckOnStart(){await CheckUpdate();}
-    static string HashFile(string file){
-        using(var sha=SHA256.Create())
-        using(var input=File.OpenRead(file))
-            return BitConverter.ToString(sha.ComputeHash(input)).Replace("-","");
-    }
-    static bool ValidRelease(string version,string hash,string signature){
-        using(var key=new RSACryptoServiceProvider())
-        using(var reader=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("release-key"))){
-            key.PersistKeyInCsp=false;
-            key.FromXmlString(reader.ReadToEnd().Trim());
-            return key.VerifyData(Encoding.UTF8.GetBytes(version+"|"+hash),"SHA256",Convert.FromBase64String(signature));
-        }
-    }
     async Task CheckUpdate(){
-        if(checking||pending!=null||IsDisposed)return;
+        if(checking||IsDisposed)return;
         checking=true;
         try{
             using(var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false})){
-                http.Timeout=TimeSpan.FromSeconds(80);
-                http.MaxResponseContentBufferSize=4096;
-                var fields=(await http.GetStringAsync(Channel+"latest.txt?t="+DateTime.UtcNow.Ticks)).Trim().Split('|');
-                if(fields.Length!=3||!ValidRelease(fields[0],fields[1],fields[2]))return;
-                var next=new Version(fields[0]);
-                if(next<=Assembly.GetExecutingAssembly().GetName().Version)return;
-                string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Kaban Games","SiGame","Updates");
-                Directory.CreateDirectory(path);
-                string file=Path.Combine(path,"SiGame-"+next+".exe");
-                if(!File.Exists(file)||HashFile(file)!=fields[1]){
-                    using(var download=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false})){
-                        download.MaxResponseContentBufferSize=128*1024*1024;
-                        var bytes=await download.GetByteArrayAsync(Channel+"setup.exe?v="+next);
-                        using(var sha=SHA256.Create()){
-                            if(BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","")!=fields[1])return;
-                        }
-                        File.WriteAllBytes(file,bytes);
-                    }
-                }
+                http.Timeout=TimeSpan.FromSeconds(90);
+                http.MaxResponseContentBufferSize=64000000;
+                var text=(await http.GetStringAsync(Channel+"client.txt?t="+DateTime.UtcNow.Ticks)).Trim();
+                var f=Release.Parse(text);
+                var version=new Version(f[0]);
+                if(version<=typeof(Client).Assembly.GetName().Version)return;
+                if(File.Exists(Release.Failed)&&File.ReadAllText(Release.Failed).Trim()==text)return;
+                var bytes=await http.GetByteArrayAsync(Channel+"client.bin?v="+version);
                 if(IsDisposed)return;
-                pending=file;
-                digest=fields[1];
+                if(Release.Hash(new MemoryStream(bytes))!=f[1])throw new InvalidDataException();
+                File.WriteAllBytes(Release.Pending,bytes);
+                File.WriteAllText(Release.Manifest,text);
                 updateTimer.Stop();
                 var notice=new Button{Dock=DockStyle.Bottom,Height=34,BackColor=Color.FromArgb(24,57,47),ForeColor=Color.Cornsilk,FlatStyle=FlatStyle.Flat,
-                    Text="SiGame "+next+"  •  "+(installed?"Обновится после выхода. Установить сейчас?":"Обновление готово. Установить приложение?")};
+                    Text="SiGame "+version.ToString(3)+" готова · Обновится при следующем запуске · Перезапустить сейчас"};
                 notice.Click+=delegate{
-                    if(MessageBox.Show(this,"Закрыть игру и запустить установщик?","SiGame",MessageBoxButtons.YesNo)==DialogResult.Yes){
-                        installNow=true;Close();
-                    }
+                    if(MessageBox.Show(this,"Прервать текущую сессию и перезапустить SiGame?","SiGame",MessageBoxButtons.YesNo)==DialogResult.Yes&&StartUpdate())Close();
                 };
                 Controls.Add(notice);
                 notice.SendToBack();
@@ -83,12 +57,4 @@ partial class Client {
         }catch(Exception e){Debug.WriteLine(e.Message);}
         finally{checking=false;}
     }
-    void LaunchUpdate(){
-        try{
-            if(HashFile(pending)!=digest)return;
-            string args=installed?"/CURRENTUSER /VERYSILENT /NORESTART /SUPPRESSMSGBOXES /DIR=\""+Application.StartupPath+"\"":"";
-            Process.Start(new ProcessStartInfo(pending,args){UseShellExecute=true});
-        }catch(Exception e){MessageBox.Show("Не удалось запустить обновление: "+e.Message);}
-    }
 }
-

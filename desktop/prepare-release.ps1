@@ -14,4 +14,9 @@ try {
  $sig=[Convert]::ToBase64String($key.SignData([Text.Encoding]::UTF8.GetBytes($payload),'SHA256'))
  Copy-Item $file "$dir/setup.exe"
  "$payload|$sig"|Set-Content "$dir/latest.txt" -Encoding ascii
+ $hash=(Get-FileHash build/app/SiGame.exe).Hash
+ $bytes=[Text.Encoding]::UTF8.GetBytes("SiGame.exe|$version|$hash")
+ $signature=[Convert]::ToBase64String($key.SignData($bytes,'SHA256'))
+ Copy-Item build/app/SiGame.exe "$dir/client.bin"
+ "$version|$hash|$signature"|Set-Content "$dir/client.txt" -Encoding ascii
 }finally{$key.Dispose()}

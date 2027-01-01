@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Drawing;
 using System.Diagnostics;
@@ -11,7 +11,7 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("SiGame")]
 [assembly: AssemblyCompany("Kaban Games")]
 [assembly: AssemblyProduct("Kaban Games • SiGame")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 partial class Client : Form {
     const string OriginUrl = "https://games.kaban4ik.xyz";
@@ -24,7 +24,9 @@ partial class Client : Form {
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
-    [STAThread] static void Main(){
+    [STAThread] static void Main(string[] args){
+        if(args.Length==0&&StartUpdate())return;
+        if(args.Length==2&&args[0]=="--updated")readyEvent=args[1];
         SetProcessDPIAware();
         Application.EnableVisualStyles();
         Application.Run(new Client());
@@ -115,6 +117,20 @@ partial class Client : Form {
                 core.NewWindowRequested+=(s,e)=>{e.Handled=true;if(e.IsUserInitiated)External(e.Uri);};
                 core.ContainsFullScreenElementChanged+=delegate{Fullscreen(core.ContainsFullScreenElement);};
                 web.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.F11||e.KeyCode==Keys.F5){e.Handled=true;BeginInvoke(new Action(()=>Shortcut(e.KeyCode)));}};
+                core.NavigationCompleted+=async delegate{
+                    if(readyEvent==null)return;
+                    try{
+                        for(int i=0;i<80&&!IsDisposed;i++){
+                            if(await web.ExecuteScriptAsync("!!document.querySelector('#root > *')")=="true"){
+                                using(var ev=System.Threading.EventWaitHandle.OpenExisting(readyEvent))ev.Set();
+                                readyEvent=null;
+                                return;
+                            }
+                            await System.Threading.Tasks.Task.Delay(250);
+                        }
+                        if(!IsDisposed)Close();
+                    }catch(Exception e){Debug.WriteLine(e.Message);}
+                };
                 core.Navigate(MenuUrl);
                 WatchUpdates();
                 web.Focus();
