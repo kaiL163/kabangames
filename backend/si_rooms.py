@@ -158,6 +158,8 @@ def refresh(room):
         for k in ('deadline','round_end','draw_at'):
             if g.get(k):
                 g[k] += delay
+        if g.get('clip'):
+            g['clip']['at'] += delay
         for t in g.get('stuns',{}):
             g['stuns'][t] += delay
         g['paused'] = None
@@ -179,6 +181,9 @@ def enter(room, body, account, candidate):
                         name=room['host_name'] if t==room['host'] else room['players'][t]['name'])
     if si['key'] and not secrets.compare_digest(si['key'],candidate):
         raise HTTPException(403,'Неверный пароль комнаты')
-    if room.get('party') or len(room['players'])>=si['capacity']:
+    game = room.get('party')
+    if game and (game.get('ending') or game['phase']=='finished' or 'positions' not in game):
+        raise HTTPException(409,'В финале можно только вернуться на своё место')
+    if len(room['players'])>=si['capacity']:
         raise HTTPException(409,'Доступен только возврат на своё место')
 

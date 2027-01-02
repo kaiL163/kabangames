@@ -7,7 +7,7 @@ import {useAccount} from './Account.jsx'
 import {useBindings,useSiTheme} from './SiTiming.jsx'
 import {SeatPortrait,Sidebar,usePortraits} from './SiPanel.jsx'
 import {ArrowRightStartOnRectangleIcon,ChatBubbleOvalLeftIcon,UserGroupIcon,ArrowsPointingOutIcon} from '@heroicons/react/24/solid'
-import {Spectator,PackPicker,OpenSeat,reservation} from './SiGame.jsx'
+import {Spectator,PackPicker,OpenSeat,loading,reservation} from './SiGame.jsx'
 import {AdjustmentsHorizontalIcon,ArrowLeftIcon,LockClosedIcon,CubeIcon} from '@heroicons/react/24/solid'
 import './siHall.css'
 import {useWinter} from './Winter.jsx'
@@ -86,7 +86,7 @@ export function SiHall({create,join,error,busy}){
     const id=setInterval(refresh,4000)
     return ()=>{clearInterval(id);controller.abort()}
   },[])
-  const available=r=>!r.started&&!r.locked&&r.count<r.capacity
+  const available=r=>!r.locked&&r.count<r.capacity
   const list=(config?.rooms||[]).filter(r=>(!free||available(r))&&
     [r.title,r.code,r.host].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a,b)=>a.title.localeCompare(b.title,'ru',{numeric:true}))
@@ -105,7 +105,8 @@ export function SiHall({create,join,error,busy}){
       <button className="sh-filter" aria-label="Только свободные комнаты без пароля" title="Только свободные комнаты без пароля" aria-pressed={free} onClick={()=>filter(!free)}><AdjustmentsHorizontalIcon/></button>
       <button className="sh-random" aria-label="Случайная комната" title="Случайная свободная комната" disabled={!choices.length}
         onClick={()=>select(choices[Math.floor(Math.random()*choices.length)].code)}><CubeIcon/></button>
-      <button className="sh-new" disabled={!config} onClick={()=>open(true)}>Новая игра</button>
+      <Link to="/local">На одном ПК</Link>
+      <button className="sh-new"  disabled={!config} onClick={()=>open(true)}>Новая игра</button>
     </header>
     {offline&&<p>Список временно недоступен. Повторяем подключение…</p>}
     <div className="sh-grid">
@@ -171,7 +172,7 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
       </nav>
       <div className="si-round">Ведущий</div>
       <div className="si-host" data-offline={!presenter.connected}>
-        <SeatPortrait name={presenter.name} offline={!presenter.connected} images={images} seat="host"/><strong>{presenter.name}{!presenter.connected?' · '+reservation(presenter.reservedSeconds):''}</strong>
+        <SeatPortrait name={presenter.name} offline={!presenter.connected} images={images} seat="host"/><strong>{presenter.name}{!presenter.connected?' · '+reservation(presenter.reservedSeconds):loading(presenter.loaded)&&' · '+loading(presenter.loaded)}</strong>
       </div>
       <div className="si-hint">{!presenter.connected?'Ждём ведущего':!connected.length?'Ждём игроков':ready===connected.length?'Все готовы!':'Готовы '+ready+' из '+connected.length}</div>
       <img className="si-professor" src="/images/si-professor.png" alt=""/>
@@ -183,6 +184,7 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
           <small>Комната · {room.code}</small>
           <h1>{si.title}</h1>
           <p>Пакет · {si.pack}</p>
+          {data.media?.owner&&<p>{data.media.ready<data.media.total?'Загружаем файлы раунда · '+data.media.ready+' из '+data.media.total:data.media.total?'Файлы раунда загружены':''}{data.media.skipped?' · напрямую от тебя пойдут · '+data.media.skipped:''}</p>}
           <button onClick={copy}>{copied?'Ссылка скопирована':'Пригласить игроков'}</button>
           {data.is_host&&si.count<si.capacity&&<button className="sw-bot" onClick={()=>configureBot(true)}>Добавить бота</button>}
           {bot&&<div style={{position:'fixed',inset:0,background:'#071626aa',display:'grid',placeItems:'center',zIndex:4000}}>
@@ -216,9 +218,9 @@ export function SiWaiting({api,room,data,start,toggleReady,leave,managePlayer,bu
         <SeatPortrait name={p.name} offline={!p.connected} images={images} seat={i}/>
         {p.chooser&&<span className="si-turn">Первый ход</span>}
         <strong title={p.name}>{p.name}{p.me?' · вы':''}</strong>
-        <b>{!p.connected?reservation(p.reservedSeconds):p.host?'Хост':p.ready?'Готов':'В комнате'}{p.score?' · '+p.score:''}</b>
+        <b>{!p.connected?reservation(p.reservedSeconds):loading(p.loaded)?loading(p.loaded):p.host?'Хост':p.ready?'Готов':'В комнате'}{p.score?' · '+p.score:''}</b>
       </article>:<OpenSeat number={i+1} key={i}/>)}
     </section>
-    <Sidebar {...{g,room,portraits,me,busy,tab,open,managePlayer,bindings,theme,setTheme}} send={dispatch}/>
+    <Sidebar {...{g,room,api,portraits,me,busy,tab,open,managePlayer,bindings,theme,setTheme}} send={dispatch}/>
   </main>
 }

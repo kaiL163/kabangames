@@ -34,7 +34,7 @@ export function useGameClock(g,me){
 
 export function TimeBar({g,clock}){
   if(g.reading||!g.durationMs)return null
-  const label=({auction:'Ставка',bet:'Ставка',remove:'Удаление темы',cost:'Стоимость',give:'Передача',result:'Правильный ответ'})[g.phase]??(g.phase==='board'?'Выбор вопроса':g.phase==='write'?'Запись ответа':g.phase==='judge'?(g.deciding?'Решение ведущего':g.written?'Письменный ответ':'Устный ответ'):'Можно отвечать')
+  const label=({auction:'Ставка',bet:'Ставка',remove:'Удаление темы',cost:'Стоимость',give:'Передача',result:'Правильный ответ'})[g.phase]??(g.phase==='board'?'Выбор вопроса':g.phase==='write'?(g.options||g.mode==='point'?'Выбор ответа':'Запись ответа'):g.phase==='judge'?(g.options||g.mode==='point'?'Выбор ответа':g.deciding?'Решение ведущего':g.written?'Письменный ответ':'Устный ответ'):'Можно отвечать')
   const duration=g.durationMs
   const ms=clock.remaining
   const percent=Math.max(0,Math.min(100,100*ms/duration))
@@ -150,6 +150,6 @@ export function TimingSettings({g,bindings,send,busy,theme,setTheme}){
     </label>)}
     <label>Время из пака<input type="checkbox" checked={!!g.timers.respect_pack} disabled={busy||!(g.isOwner||g.isPresenter)}
       onChange={e=>send('timer','respect_pack:'+Number(e.target.checked))}/></label>
-    <small>Время из пака заменяет «Раздумье». Длительность чтения и приёма ответов меняется со следующего вопроса. Если время выбора истекло, вопрос выбирается случайно.</small>
+    <small>Время из пака заменяет «Раздумье» и время на ответ. Длительность чтения и приёма ответов меняется со следующего вопроса. Если время выбора истекло, вопрос выбирается случайно.</small>
   </section>
 }

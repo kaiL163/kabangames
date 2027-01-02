@@ -1,6 +1,7 @@
 """Битва умов. The designated presenter judges spoken answers and written final bets."""
 import math
 import random
+import re
 import secrets
 import time
 
@@ -269,6 +270,45 @@ def configure(g, value):
         g['deadline'] = (g.get('paused') or time.time()) + int(raw)
 
 
+CLIP_LEAD = 1.2
+SHOWN = ('buzz','judge','write','result','review','finished')
+
+
+def clip_position(clip, now):
+    return clip['pos'] + (max(0, now-clip['at']) if clip['on'] else 0)
+
+
+def cue(g):
+    """Run the shared clock of sounds and videos. Returns the delay before a new part starts."""
+    phase = g['phase']
+    q = current(g) if phase in SHOWN else None
+    if q is None:
+        g.pop('clip',None)
+        return 0
+    now = time.time()
+    part = 'answer' if phase in ('result','review','finished') else 'question'
+    clip = g.get('clip')
+    if not clip or clip['part'] != part:
+        shown = question_media(q)
+        files = q.get('media',[])[len(shown):] if part=='answer' else shown
+        # Everyone needs a moment to learn about the start, otherwise it can't be simultaneous.
+        lead = CLIP_LEAD if {'audio','video'}.intersection(files) else 0
+        g['clip'] = dict(part=part, at=now+lead, pos=0, on=True)
+        return lead
+    # A player who pressed the button answers in silence.
+    run = not (phase=='judge' and g['kind']=='simple')
+    if clip['on'] and not run:
+        clip.update(pos=clip_position(clip,now), on=False)
+    elif run and not clip['on']:
+        clip.update(at=now+.5, on=True)
+    return 0
+
+
+def shift_clip(g, delay):
+    if g.get('clip'):
+        g['clip']['at'] += delay
+
+
 def advance(g, phase, seconds=None, reading=0):
     # Version each turn so a delayed click can't judge a different player.
     g['round'] += 1
@@ -289,13 +329,28 @@ def advance(g, phase, seconds=None, reading=0):
         seconds = g['timers']['choice']
     if phase == 'judge':
         settings = g['timers']
-        seconds = settings['oral'] if g['kind']=='simple' else settings.get('special',settings['oral'])
-        g.update(written=bool(settings['written']), reply=None, deciding=False)
+        seconds = settings['oral'] if g['kind']=='simple' else pack_limit(g, current(g)) or settings.get('special',settings['oral'])
+        g.update(written=bool(settings['written'] or graded(current(g))), reply=None, deciding=False)
+    if phase == 'write':
+        seconds = pack_limit(g, current(g)) or seconds
+    if phase == 'result' and seconds:
+        seconds = max(seconds, current(g).get('showtime') or 0)
+    lead = cue(g)
+    if phase == 'buzz':
+        reading += lead
+    elif seconds:
+        seconds += lead
     g['duration'] = seconds or 0
     g['reading'] = reading
     g['deadline'] = time.time() + seconds + reading if seconds else None
     if phase in ('board','result','finished'):
         g['stuns'] = {}
+    if phase == 'review':
+        # Options, numbers, points and mini-games need no presenter.
+        q, auto = current(g), g.get('auto',{})
+        for t in list(g['scores']):
+            if t not in g['verdicts'] and (graded(q) or t in auto):
+                settle_answer(g, t, auto[t] if t in auto else correct(q, g['answers'].get(t)))
 
 
 def update(room):
@@ -382,7 +437,7 @@ def next_round(room):
 
 
 def next_board(g):
-    g.update(answers={}, bets={}, verdicts={})
+    g.update(answers={}, bets={}, verdicts={}, missed=[], points={}, auto={})
     if g['board'] + 1 < len(g['pack']['boards']):
         g['board'] += 1
         if 'round_end' in g:
@@ -422,7 +477,7 @@ def select(g, cell, automatic=False):
     g['used'].append(cell)
     q = g['pack']['boards'][g['board']][cell]
     kind = q.get('kind', 'simple')
-    g.update(kind=kind, actor=None, tried=[], price=q['price'], prices=q.get('prices') or [q['price']])
+    g.update(kind=kind, actor=None, tried=[], missed=[], points={}, auto={}, price=q['price'], prices=q.get('prices') or [q['price']])
     if kind == 'stake':
         others = [t for t in g['scores'] if t != g['chooser']]
         g.update(order=[g['chooser']] + sorted(others, key=lambda t: g['scores'][t]['score']),
@@ -432,6 +487,10 @@ def select(g, cell, automatic=False):
         advance(g, 'give')
     elif kind == 'stakeAll':
         advance(g, 'bet')
+    elif kind == 'forAll':
+        # Everyone plays for the price of the question, so the bets are already known.
+        g['bets'] = {t: q['price'] for t in g['scores']}
+        advance(g, 'write', 30)
     elif kind == 'noRisk':
         g.update(actor=g['chooser'], price=q['price']*2)
         advance(g, 'judge')
@@ -439,9 +498,9 @@ def select(g, cell, automatic=False):
         timers = g['timers']
         reading = q.get('think') if timers['respect_pack'] else None
         g['stuns'] = {}
-        if reading is None and 'image' in timers and 'image' in q.get('media',[]):
+        if reading is None and 'image' in timers and 'image' in question_media(q):
             reading = timers['partial'] if timers['progressive'] else timers['image']
-        advance(g, 'buzz', timers['answer'], timers['think'] if reading is None else reading)
+        advance(g, 'buzz', pack_limit(g, q) or timers['answer'], timers['think'] if reading is None else reading)
 
 
 def give(g, target):
@@ -493,6 +552,128 @@ def auto_host(room):
     return room['party']['presenter'] in (room.get('si') or {}).get('bots', [])
 
 
+def pack_limit(g, q):
+    return q.get('limit') if g['timers'].get('respect_pack') else None
+
+
+def visible_media(g):
+    q = current(g)
+    return q['media'] if g['phase'] in ('result','review','finished') else question_media(q)
+
+
+def option_text(option):
+    return ' · '.join(filter(None, (option['label'], option['text'])))
+
+
+def find_option(q, value):
+    return next((o for o in q['options'] if value in (o['label'], option_text(o))), None)
+
+
+def graded(q):
+    return bool(q.get('options')) or q.get('mode') in ('number','point')
+
+
+def question_media(q):
+    return q.get('media',[])[:q.get('reveal')]
+
+
+def parse_number(value):
+    value = value.strip().replace(',','.').replace('−','-')
+    if not re.fullmatch(r'[+-]?\d{1,15}(\.\d{1,9})?', value, re.ASCII):
+        raise ValueError('Введите число')
+    return float(value)
+
+
+def parse_point(value):
+    # "x,y" or "x,y,aspect ratio", where x and y are shares of the image size.
+    parts = value.split(',')
+    if len(parts) not in (2,3) or any(not re.fullmatch(r'\d{1,4}(\.\d{1,20})?', p.strip(), re.ASCII) for p in parts):
+        raise ValueError('Отметьте точку на картинке')
+    x, y, aspect = [float(p) for p in parts] + [1.0]*(3-len(parts))
+    if x > 1 or y > 1:
+        raise ValueError('Отметьте точку на картинке')
+    return x, y, aspect or 1.0
+
+
+def deviation(q):
+    return max(.02, q.get('deviation') or 0) if q['mode']=='point' else q.get('deviation') or 0
+
+
+def accept(q, value):
+    if q.get('options'):
+        option = find_option(q, value)
+        if not option:
+            raise ValueError('Выберите доступный вариант')
+        return option_text(option)
+    if q['mode'] == 'number':
+        return f'{parse_number(value):.9f}'.rstrip('0').rstrip('.')
+    x, y, _ = parse_point(value)
+    return f'{x:.4f},{y:.4f}'
+
+
+def correct(q, reply):
+    if not graded(q):
+        return matches(q, reply)
+    if not reply:
+        return False
+    if q.get('options'):
+        return reply == option_text(find_option(q, q['right']))
+    if q['mode'] == 'number':
+        return abs(parse_number(reply)-parse_number(q['right'])) <= deviation(q)+1e-9
+    x, y, _ = parse_point(reply)
+    right_x, right_y, aspect = parse_point(q['right'])
+    return math.hypot((x-right_x)*aspect, y-right_y) <= deviation(q)+1e-9
+
+
+def bot_answer(g, skill):
+    q = current(g)
+    if not graded(q):
+        return q['answer'] if random.random()<skill else 'Не знаю'
+    if not q.get('options'):
+        if random.random() < skill:
+            return ','.join(q['right'].split(',')[:2]) if q['mode']=='point' else q['right']
+        if q['mode'] == 'point':
+            return f'{random.random():.2f},{random.random():.2f}'
+        return str(int(parse_number(q['right'])+random.choice((-1,1))*(int(deviation(q))+random.randint(1,10))))
+    left = [o for o in q['options'] if o['label'] not in g.get('missed',[])]
+    wrong = [o for o in left if o['label']!=q['right']]
+    return q['right'] if not wrong or random.random()<skill else random.choice(wrong)['label']
+
+
+def choose(room, value):
+    g = room['party']
+    q = current(g)
+    reply = accept(q, value)
+    good = correct(q, reply)
+    if q.get('options'):
+        label = find_option(q, reply)['label']
+        if label in g.get('missed',[]):
+            raise ValueError('Выберите доступный вариант')
+        if not good:
+            g.setdefault('missed',[]).append(label)
+    elif q['mode'] == 'point':
+        g.setdefault('points',{})[g['actor']] = reply
+    g['reply'] = reply
+    judge(room, 'yes' if good else 'no')
+
+
+def settle_answer(g, target, good):
+    row = g['scores'][target]
+    before = row['score']
+    bet = price = g['bets'].get(target, 0)
+    answer = g['answers'].get(target)
+    if not g['ending'] and g['kind'] == 'forAll':
+        price = g['price']
+        # Silence counts as a wrong answer.
+        bet = price if good or g['timers'].get('deduct',1) else 0
+        g['bets'][target] = bet
+    g['verdicts'][target] = 'yes' if good else 'no'
+    row['score'] += bet if good else -bet
+    record(g, target, good, before, price, answer)
+    if len(g['verdicts']) == len(g['scores']):
+        advance(g, 'finished' if g['ending'] else 'result')
+
+
 def matches(q, reply):
     def normal(s):
         return ''.join(c for c in s.casefold().replace('ё','е') if c.isalnum() or c in '+-')
@@ -519,6 +700,8 @@ def moderator(room, now):
 
 
 def record(g, target, correct, before, price, reply):
+    if reply and current(g).get('mode') == 'point':
+        reply = 'Метка на картинке'
     row = g['scores'][target]
     row['attempts'] = row.get('attempts',0) + 1
     row['right'] = row.get('right',0) + int(correct)
@@ -560,6 +743,7 @@ def settle(g):
     delay=time.time()-vote['started']
     for key in ('deadline','round_end','bot_at'):
         if g.get(key): g[key]+=delay
+    shift_clip(g,delay)
 
 
 def challenge(room, token, kind, value):
@@ -614,7 +798,10 @@ def judge(room, kind):
     record(g,actor,kind=='yes',before,g['price'],g.get('reply'))
     if kind == 'yes':
         g['chooser'] = actor
-    if kind == 'no' and g['kind']=='simple' and (set(room['players']) | {room['host']}).intersection(scores).difference(g['tried']):
+    options = current(g).get('options')
+    # With one option left the answer is known, so nobody else may buzz in.
+    playable = not options or len(options)-len(g.get('missed',[])) > 1
+    if kind == 'no' and g['kind']=='simple' and playable and (set(room['players']) | {room['host']}).intersection(scores).difference(g['tried']):
         g['actor'] = None
         left = g.get('buzz_left',0)
         total = g.get('buzz_total',g['timers']['answer'])
@@ -655,7 +842,10 @@ def bot_step(room, now):
         if phase=='buzz' and t not in g['tried']:
             return apply_action(room,t,'buzz' if random.random()<risk else 'pass','')
         if phase=='judge' and t==g['actor'] and not g['deciding']:
-            g['reply'] = current(g)['answer'] if random.random()<skill else 'Не знаю'
+            answer = bot_answer(g, skill)
+            if graded(current(g)):
+                return choose(room, answer)
+            g['reply'] = answer
             start_decision(g,now)
             return
         if phase=='give' and t==g['chooser']:
@@ -669,8 +859,7 @@ def bot_step(room, now):
         if phase=='bet' and t not in g['bets']:
             g['bets'][t] = max(0,int(g['scores'][t]['score']*risk))
         if phase=='write' and t not in g['answers']:
-            answer = current(g)['answer'] if random.random()<skill else 'Не знаю'
-            apply_action(room,t,'write',answer)
+            apply_action(room,t,'write',bot_answer(g, skill))
             if g['phase']!='write':
                 return
 
@@ -711,6 +900,7 @@ def apply_action(room, token, kind, value):
                     g[key] += now - g['paused']
             if g['deadline']:
                 g['deadline'] += now - g['paused']
+            shift_clip(g, now-g['paused'])
             for t in g.get('stuns', {}):
                 g['stuns'][t] += now - g['paused']
             g['paused'] = None
@@ -770,7 +960,20 @@ def apply_action(room, token, kind, value):
         if g['written'] and not g['reply'] and kind == 'yes':
             raise ValueError('Ответ ещё не отправлен')
         judge(room, kind)
+    elif kind == 'auto' and value in ('yes','no') and 'html' in question_media(current(g) or {}) and (
+            (phase == 'judge' and token == g['actor'] and not g['deciding']) or
+            (phase == 'write' and player and token not in g['answers'])):
+        # A mini-game from the pack reports the result itself.
+        if phase == 'judge':
+            g['reply'] = 'Мини-игра'
+            return judge(room, value)
+        g.setdefault('auto',{})[token] = value == 'yes'
+        g['answers'][token] = 'Мини-игра'
+        if set(g['answers']) == set(scores):
+            advance(g, 'review')
     elif phase == 'judge' and kind == 'reply' and token == g['actor'] and g['written'] and not g['deciding'] and value.strip():
+        if graded(current(g)):
+            return choose(room, value)
         g['reply'] = value.strip()[:240]
         start_decision(g, time.time())
     elif phase == 'buzz' and host and kind == 'skip':
@@ -784,7 +987,10 @@ def apply_action(room, token, kind, value):
     elif phase == 'bet' and host and kind == 'open':
         advance(g, 'write', 30)
     elif phase == 'write' and player and kind == 'write' and token not in g['answers'] and value.strip():
-        g['answers'][token] = value.strip()[:160]
+        q = current(g)
+        g['answers'][token] = accept(q, value) if graded(q) else value.strip()[:160]
+        if q.get('mode') == 'point':
+            g.setdefault('points',{})[token] = g['answers'][token]
         if set(g['answers']) == set(scores):
             advance(g, 'review')
     elif phase == 'write' and host and kind == 'close':
@@ -792,12 +998,7 @@ def apply_action(room, token, kind, value):
     elif phase == 'review' and host and kind in ('yes', 'no') and target:
         if target in g['verdicts'] or (kind == 'yes' and target not in g['answers']):
             raise ValueError('Ответ недоступен')
-        before=scores[target]['score']
-        g['verdicts'][target] = kind
-        scores[target]['score'] += g['bets'].get(target, 0) * (1 if kind == 'yes' else -1)
-        record(g,target,kind=='yes',before,g['bets'].get(target,0),g['answers'].get(target))
-        if len(g['verdicts']) == len(scores):
-            advance(g, 'finished' if g['ending'] else 'result')
+        settle_answer(g, target, kind == 'yes')
     else:
         raise ValueError('Действие сейчас недоступно')
 
@@ -892,7 +1093,30 @@ def view(room, token):
         data.update(price=g['price'], actor=g['eligible'].get(g['actor']), eligibleBuzz=eligible,
                     canBuzz=eligible and token not in g.get('buzzers',[]) and not reading and not g.get('paused') and not stunned)
     if phase in ('buzz','judge','result','write','review','finished'):
-        data.update(media=q['media'], cell=cell_id(g), question=q['question'])
+        shown = phase in ('result','review','finished')
+        media = visible_media(g)
+        data.update(media=media, cell=cell_id(g), question=q['question'], mode=q.get('mode','text'),
+                    reveal=len(question_media(q)), comment=q.get('comment','') if shown else '')
+        clip = g.get('clip')
+        if clip:
+            running = clip['on'] and not g.get('paused') and not g.get('vote')
+            data['clip'] = dict(part=clip['part'], at=round(clip['at']*1000) if running else None,
+                                pos=clip['pos'] if running else clip_position(clip,now))
+        if q.get('mode') == 'point':
+            item = len(question_media(q))-1-question_media(q)[::-1].index('image')
+            data['pointItem'] = item
+            data['points'] = [] if phase=='write' else [
+                dict(name=g['scores'][t]['name'], **dict(zip(('x','y'), parse_point(p))), good=correct(q,p))
+                for t,p in g.get('points',{}).items() if t in g['scores']]
+            if shown or host:
+                data['target'] = dict(zip(('x','y','aspect'), parse_point(q['right'])), radius=deviation(q))
+            for row in rows:
+                if row.get('answer'):
+                    row['answer'] = 'Метка на картинке'
+        if q.get('options'):
+            data.update(options=q['options'], missed=[] if g['ending'] else g.get('missed',[]))
+        if g['kind'] == 'forAll' and not g['ending']:
+            data['price'] = g['price']
     if phase in ('result','review','finished') or (host and phase in ('buzz','judge','write')):
         data['answer'] = q['answer']
     if phase=='bet':

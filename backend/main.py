@@ -2,6 +2,7 @@ import base64
 import hmac
 import asyncio
 import secrets
+import re
 import time
 import json
 import os
@@ -13,19 +14,19 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from typing import Annotated, Literal
 
 try:
     from .detective import CASE, ANSWERS, EXPLANATION
     from . import quiz as quiz_game
     from . import writing_game
-    from . import si_rooms, party, codenames, tabletop, accounts, admin, sandbox, colonist, monopoly
+    from . import si_files, si_rooms, party, codenames, tabletop, accounts, admin, sandbox, colonist, monopoly
 except ImportError:
     from detective import CASE, ANSWERS, EXPLANATION
     import quiz as quiz_game
     import writing_game
-    import party, si_rooms
+    import party, si_files, si_rooms
     import codenames
     import tabletop
     import accounts
@@ -69,9 +70,19 @@ async def save_rooms():
         logger.warning('Could not save rooms to %s', ROOMS_FILE, exc_info=True)
 
 
+async def clean_media():
+    names = await asyncio.to_thread(si_files.stored_names)
+    for name in si_files.orphans(rooms, names):
+        await asyncio.to_thread(si_files.remove, name)
+
+
 async def autosave():
+    cleaned = -60
     while True:
         await asyncio.sleep(SAVE_INTERVAL)
+        if time.monotonic()-cleaned >= 60:
+            cleaned = time.monotonic()
+            await clean_media()
         async with lock:
             now = time.time()
             for code,room in list(rooms.items()):
@@ -100,6 +111,7 @@ async def load_rooms():
                     player['seen'] = now if not room.get('si') or si_rooms.online(room['si'],token) else -100
                 if room.get('monopoly'):
                     monopoly.restore(room['monopoly'])
+                si_files.restore(room)
                 rooms[code] = room
     except (OSError, ValueError, TypeError):
         pass
@@ -151,7 +163,7 @@ async def persist_rooms(request: Request, call_next):
     if request.url.path.startswith(('/api/account/', '/api/admin/')):
         response.headers['Cache-Control'] = 'private, no-store'
         return response
-    should_save = request.url.path not in ('/api/state', '/api/si/background', '/api/party/media', '/api/party/portraits') or getattr(request.state, 'colonist_moved', False) or getattr(request.state, 'monopoly_moved', False)
+    should_save = request.url.path not in ('/api/state', '/api/si/background', '/api/party/media', '/api/party/portraits', '/api/si/media/upload', '/api/si/media/list') or getattr(request.state, 'colonist_moved', False) or getattr(request.state, 'monopoly_moved', False)
     if request.method == 'POST' and request.url.path.startswith('/api/') and should_save:
         mark_dirty()
     return response
@@ -207,9 +219,14 @@ class WritingAction(Credentials):
     round: int = Field(ge=1)
     value: str = Field(max_length=200)
 
+class SIOption(BaseModel):
+    label: str = Field(min_length=1, max_length=40)
+    text: str = Field(default='', max_length=500)
+    media: int | None = Field(default=None, ge=0, le=15)
+
 class SIQuestion(BaseModel):
     think: float | None = Field(default=None, ge=0, le=3600)
-    kind: Literal['simple','stake','stakeAll','secret','secretPublicPrice','secretNoQuestion','noRisk'] = 'simple'
+    kind: Literal['simple','stake','stakeAll','secret','secretPublicPrice','secretNoQuestion','noRisk','forAll'] = 'simple'
     theme: str = Field(default='', max_length=160)
     prices: list[Annotated[int, Field(ge=0, le=1000000)]] = Field(default_factory=list, max_length=101)
     exclude: bool = False
@@ -217,7 +234,33 @@ class SIQuestion(BaseModel):
     question: str = Field(max_length=4000)
     answer: str = Field(min_length=1, max_length=2000)
     price: int = Field(ge=0, le=1000000)
-    media: list[Literal['image','audio','video']] = Field(default_factory=list, max_length=5)
+    media: list[Literal['image','audio','video','html']] = Field(default_factory=list, max_length=16)
+    # Media from this index on belongs to the answer.
+    reveal: int | None = Field(default=None, ge=0, le=16)
+    showtime: float | None = Field(default=None, ge=0, le=120)
+    comment: str = Field(default='', max_length=2000)
+    mode: Literal['text','number','point'] = 'text'
+    deviation: float = Field(default=0, ge=0, le=1000000000, allow_inf_nan=False)
+    limit: float | None = Field(default=None, ge=1, le=3600)
+    options: list[SIOption] = Field(default_factory=list, max_length=12)
+    right: str = Field(default='', max_length=80)
+
+    @model_validator(mode='after')
+    def check_answer(self):
+        question = dict(media=self.media, reveal=self.reveal)
+        if self.mode != 'text':
+            if self.options:
+                raise ValueError('Некорректный тип ответа')
+            (party.sigame.parse_number if self.mode=='number' else party.sigame.parse_point)(self.right)
+            if self.mode=='point' and 'image' not in party.sigame.question_media(question):
+                raise ValueError('Нет картинки для точки')
+        if self.options:
+            labels = [o.label for o in self.options]
+            if len(labels) < 2 or len(set(labels)) != len(labels) or self.right not in labels:
+                raise ValueError('Некорректные варианты ответа')
+            if any(o.media is not None and o.media >= len(self.media) for o in self.options):
+                raise ValueError('Нет файла для варианта ответа')
+        return self
 
 class SIPack(BaseModel):
     name: str = Field(min_length=1, max_length=160)
@@ -598,6 +641,18 @@ async def state(body: Credentials, request: Request):
                                 timers=si['timers'] if not si_game else {})
             if not si_game:
                 result['si'].update(si_rooms.waiting(room,body.token))
+                if si_files.sync(room):
+                    for seat,t in zip(result['si']['seats'],si_rooms.seats(room)):
+                        if seat:
+                            seat['loaded'] = si_files.loaded(room,t)
+        if si or si_game.get('id')=='sigame':
+            result['media'] = si_files.summary(room,body.token)
+            if si_game.get('id')=='sigame':
+                game = result['party']
+                si_files.decorate(room,body.token,game)
+                game['presenterLoaded'] = si_files.loaded(room,si_game['presenter'])
+                for row in game['scores']:
+                    row['loaded'] = si_files.loaded(room,list(si_game['scores'])[row['index']])
         unsaved = None
         if (island := room.get('colonist')):
             request.state.colonist_moved = colonist.bot_step(island, paced=True)
@@ -1055,6 +1110,51 @@ async def writing_next(body: Credentials):
         except ValueError as error: raise HTTPException(400, str(error))
         return writing_game.view(room, body.token)
 
+class SISlotAction(Credentials):
+    action: Literal['add','remove']
+    capacity: int = Field(ge=1,le=15)
+    player_id: str | None = Field(default=None,max_length=64)
+
+
+@app.post('/api/si/slots')
+async def si_slots(body: SISlotAction):
+    async with lock:
+        room = get_room(body.code)
+        host = authenticate(room,body.token)
+        si = room.get('si')
+        game = room.get('party')
+        if not si or not host:
+            raise HTTPException(403,'Местами управляет хост')
+        if si['capacity'] != body.capacity or (game and game['phase']=='finished'):
+            raise HTTPException(409,'Состояние изменилось, повторите действие')
+        slots = si_rooms.seats(room)
+        if body.action=='add':
+            if body.capacity>=15 or (game and game.get('ending')):
+                raise HTTPException(409,'Нельзя добавить место')
+            slots.append(None)
+        else:
+            if body.capacity<=1:
+                raise HTTPException(409,'Нужно оставить хотя бы одно место')
+            if body.player_id is not None:
+                target = next((t for t,p in room['players'].items() if p.get('public_id')==body.player_id),None)
+                if not target or target not in slots[1:] or (game and target==game['presenter']):
+                    raise HTTPException(409,'Выберите игрока')
+                if game and target in game['scores'] and len(game['scores'])<=1:
+                    raise HTTPException(409,'Нельзя удалить последнего игрока')
+                index = slots.index(target)
+                release_si_player(room,target)
+            else:
+                index = max((i for i,t in enumerate(slots) if i and t is None),default=0)
+                if not index:
+                    raise HTTPException(409,'Все места заняты')
+            slots.pop(index)
+            if game:
+                game['positions'] = [pos-int(pos>=index) for pos in game['positions']]
+        si['capacity'] = len(slots)-1
+        room['updated'] = time.monotonic()
+        return dict(capacity=si['capacity'])
+
+
 class SIWaitingAction(Credentials):
     add_bot: bool = False
     skill: Literal['easy','normal','expert']='normal'
@@ -1335,7 +1435,8 @@ async def watch(body: Watch,request:Request):
     view.update(spectating=True,chat=[],reserves=[],presenterId=None)
     for row in view['scores']:
         row.pop('publicId',None)
-    result=dict(game=view,token=token)
+    si_files.decorate(room,token,view)
+    result=dict(game=view,token=token,media=si_files.summary(room,token))
     if not body.token or body.version!=view['portraitVersion']:
         result['images']=g.get('portraits',{})
     return result
@@ -1349,7 +1450,7 @@ class SIChunk(Credentials):
     instance: str = Field(max_length=40)
     board: int
     cell: int
-    item: int = Field(ge=0, le=4)
+    item: int = Field(ge=0, le=15)
     part: int = Field(ge=0, le=63)
     data: str | None = Field(default=None, max_length=524288, pattern=r'^[A-Za-z0-9+/=]*$')
     last: bool = False
@@ -1375,7 +1476,7 @@ async def si_chunk(body: SIChunk):
     if not question or g['phase'] not in ('buzz','judge','result','write','review','finished'):
         raise HTTPException(409, 'Медиа ещё не открыто')
     cell = party.sigame.cell_id(g)
-    if not question or body.board != g['board'] or body.cell != cell or body.item >= len(question['media']):
+    if not question or body.board != g['board'] or body.cell != cell or body.item >= len(party.sigame.visible_media(g)):
         raise HTTPException(409, 'Вопрос сменился')
     key = (body.instance, body.board, cell, body.item, body.part)
     if body.data is not None:
@@ -1387,7 +1488,106 @@ async def si_chunk(body: SIChunk):
             asyncio.get_running_loop().call_later(180, si_media.pop, key, None)
         si_media[key] = (body.data, body.last)
         return {}
+    if key not in si_media:
+        si_files.wanted[key[:4]] = time.time()
     return si_media.get(key)
+
+
+@app.get('/api/si/time')
+async def si_time(response: Response):
+    response.headers['Cache-Control'] = 'no-store'
+    return {'now': time.time()*1000}
+
+
+class SIMediaList(Credentials):
+    section: str = Field(max_length=40)
+    loaded: int = Field(default=0, ge=0, le=100)
+
+
+@app.post('/api/si/media/list')
+async def si_media_list(body: SIMediaList):
+    async with lock:
+        room = get_room(body.code)
+        member = not is_watcher(room, body.token)
+        if member:
+            authenticate(room, body.token)
+        store = si_files.sync(room) if sandbox.active_room.get() is None else None
+        if not store or store['section'] != body.section:
+            raise HTTPException(409, 'Раунд сменился')
+        return si_files.listing(room, body.token, body.loaded, member)
+
+
+@app.post('/api/si/media/upload')
+async def si_media_upload(request: Request):
+    # Credentials travel in headers: the body is the encrypted file and addresses get into logs.
+    head = request.headers
+    slot, key = head.get('x-si-slot',''), head.get('x-si-key','')
+    size, offset = head.get('x-si-size',''), head.get('x-si-offset','')
+    if not re.fullmatch('[0-9]{1,9}',size) or not re.fullmatch('[0-9]{1,9}',offset) or not re.fullmatch('([0-9a-f]{64})?',key):
+        raise HTTPException(400, 'Некорректный файл')
+    size, offset = int(size), int(offset)
+
+    def store():
+        room = get_room(head.get('x-si-room','')[:4])
+        authenticate(room, head.get('x-si-token',''))
+        found = si_files.sync(room) if sandbox.active_room.get() is None else None
+        if not found or found['section'] != head.get('x-si-section'):
+            raise HTTPException(409, 'Раунд сменился')
+        if head['x-si-token'] != si_files.uploader(room):
+            raise HTTPException(403, 'Файлы загружает тот, кто выбрал пак')
+        return found
+
+    async with lock:
+        current = store()
+        if not size:
+            # The uploader can't send this file.
+            if slot in current['slots'] and slot not in current['items']:
+                si_files.skip(current, slot)
+                mark_dirty()
+            return {'skip': True}
+    if not key:
+        raise HTTPException(400, 'Некорректный файл')
+    data = bytearray()
+    async for part in request.stream():
+        data += part
+        if len(data) > si_files.CHUNK_BYTES:
+            raise HTTPException(413, 'Слишком большая часть файла')
+    try:
+        async with lock:
+            upload = si_files.reserve(rooms, store(), slot, size, offset, len(data), key)
+        try:
+            await asyncio.to_thread(si_files.write, upload['id'], offset, data)
+        except OSError:
+            logger.warning('Could not save pack media', exc_info=True)
+            async with lock:
+                current = store()
+                si_files.uploads.pop((current['section'], slot), None)
+                si_files.skip(current, slot)
+            si_files.remove(upload['id'])
+            raise si_files.Full
+        async with lock:
+            try:
+                current = store()
+            except HTTPException:
+                current = None
+            ready = si_files.finish(current, slot, upload)
+    except si_files.Busy:
+        raise HTTPException(409, 'Файл уже загружают или раунд сменился')
+    except si_files.Full:
+        mark_dirty()
+        return {'skip': True}
+    if ready:
+        mark_dirty()
+    return {'ready': ready}
+
+
+@app.get('/api/si/media/{name}')
+async def si_media_file(name: str):
+    path = si_files.FOLDER / name
+    if not re.fullmatch('[0-9a-f]{32}', name) or not path.is_file():
+        raise HTTPException(404, 'Файл уже удалён')
+    return FileResponse(path, media_type='application/octet-stream', headers={
+        'Cache-Control': 'private, max-age=21600, immutable', 'X-Content-Type-Options': 'nosniff'})
 
 
 @app.post('/api/party/start')
@@ -1822,6 +2022,8 @@ if static.is_dir():
     @app.get('/account/login')
     @app.get('/account/register')
     @app.get('/profile')
+    @app.get('/local')
+    @app.get('/display')
     @app.get('/sigame')
     @app.get('/monopoly')
     @app.get('/monopoly/profile')

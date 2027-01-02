@@ -269,6 +269,230 @@ class SiGameTests(unittest.TestCase):
             self.do('b','score','0:NaN')
 
 
+class OptionTests(unittest.TestCase):
+    def begin(self, kind='simple', options=3, **extra):
+        self.room = dict(host='host', host_name='Host', players={t:dict(name=t.upper()) for t in 'abc'})
+        labels = 'ABCD'[:options]
+        q = dict(think=0, topic='Тема', question='Задание', answer='B · Два' if options else 'Ответ', price=100, media=[], theme='',
+                 kind=kind, exclude=True, prices=[], right='B' if options else '',
+                 options=[dict(label=l,text=x,media=None) for l,x in zip(labels,['Один','Два','Три','Четыре'])]) | extra
+        party.start(self.room, 'sigame', pack=dict(name='Пак', boards=[[q]], finals=[q]))
+        self.g = self.room['party']
+        self.g['chooser'] = 'a'
+        self.do('a','pick','0')
+
+    def do(self, token, action, value=''):
+        party.action(self.room, token, action, value)
+        json.dumps(self.room)
+
+    def points(self):
+        return [row['score'] for row in self.g['scores'].values()]
+
+    def test_buzz_then_option_without_presenter(self):
+        self.begin()
+        view = party.view(self.room,'b')
+        self.assertEqual([o['label'] for o in view['options']],['A','B','C'])
+        self.assertNotIn('right',view)
+        self.assertNotIn('answer',view)
+        self.do('b','buzz')
+        with self.assertRaises(ValueError):
+            self.do('a','reply','B')
+        with self.assertRaises(ValueError):
+            self.do('b','reply','Z')
+        self.do('b','reply','A')
+        self.assertEqual(self.g['phase'],'buzz')
+        self.do('c','buzz')
+        self.assertEqual(party.view(self.room,'c')['missed'],['A'])
+        with self.assertRaises(ValueError):
+            self.do('c','reply','A')
+        self.do('c','reply','B')
+        self.assertEqual(self.g['phase'],'result')
+        self.assertEqual(self.points(),[0,-100,100])
+        self.assertEqual(self.g['chooser'],'c')
+
+    def test_last_option_is_not_given_away(self):
+        self.begin(options=2)
+        self.do('a','buzz')
+        self.do('a','reply','A')
+        self.assertEqual(self.g['phase'],'result')
+        self.assertEqual(self.points(),[-100,0,0])
+
+    def test_no_risk_option(self):
+        self.begin('noRisk')
+        self.do('a','reply','C')
+        self.assertEqual(self.points(),[0,0,0])
+        self.assertEqual(self.g['phase'],'result')
+
+    @patch('backend.sigame.time.time')
+    def test_option_deadline(self, clock):
+        clock.return_value=100
+        self.begin()
+        self.do('a','buzz')
+        clock.return_value=125
+        self.assertEqual(party.view(self.room,'b')['phase'],'buzz')
+        self.assertEqual(self.points(),[-100,0,0])
+
+    @patch('backend.sigame.time.time')
+    def test_for_all_options(self, clock):
+        clock.return_value=100
+        self.begin('forAll')
+        self.assertEqual(self.g['phase'],'write')
+        self.assertEqual(party.view(self.room,'a')['price'],100)
+        self.do('a','write','B')
+        self.do('b','write','A')
+        self.assertNotIn('Один',str([r for r in party.view(self.room,'a')['scores']]))
+        clock.return_value=130
+        view = party.view(self.room,'c')
+        self.assertEqual(view['phase'],'result')
+        self.assertEqual(self.points(),[100,-100,-100])
+        self.assertEqual({r['name']:r['bet'] for r in view['scores']},{'A':100,'B':100,'C':100})
+
+    def test_for_all_without_penalty(self):
+        self.begin('forAll')
+        self.g['timers']['deduct']=0
+        for t,v in zip('ab','BA'):
+            self.do(t,'write',v)
+        self.do('host','close')
+        self.assertEqual(self.points(),[100,0,0])
+
+    def test_for_all_text_is_judged_by_presenter(self):
+        self.begin('forAll',options=0)
+        for t in 'abc':
+            self.do(t,'write','Мой ответ')
+        self.assertEqual(self.g['phase'],'review')
+        for i,kind in enumerate(('yes','no','yes')):
+            self.do('host',kind,str(i))
+        self.assertEqual(self.points(),[100,-100,100])
+        self.assertEqual(self.g['phase'],'result')
+        party.next_round(self.room)
+        self.assertEqual(self.g['phase'],'bet')
+
+    def test_final_with_options(self):
+        self.begin()
+        self.do('a','buzz')
+        self.do('a','reply','B')
+        party.next_round(self.room)
+        self.do('a','bet','70')
+        self.do('host','open')
+        for t,v in zip('abc','ABB'):
+            self.do(t,'write',v)
+        self.assertEqual(self.g['phase'],'finished')
+        self.assertEqual(self.points(),[30,0,0])
+        party.view(self.room,'a')
+
+    def test_appeal_restores_for_all_price(self):
+        self.begin('forAll')
+        for t in 'ab':
+            self.do(t,'write','A')
+        self.do('host','close')
+        self.do('a','appeal','0')
+        for t in ('b','c','host'):
+            self.do(t,'vote','yes')
+        self.assertEqual(self.points(),[100,-100,-100])
+
+    @patch('backend.sigame.time.time')
+    def test_pack_answer_time(self, clock):
+        clock.return_value=100
+        for kind in ('simple','noRisk','forAll'):
+            self.begin(kind,limit=42)
+            self.assertEqual(party.view(self.room,'a')['durationMs'],42000)
+
+    def test_number_with_deviation(self):
+        number = dict(mode='number',right='1945',deviation=2)
+        self.begin(options=0,**number)
+        self.do('a','buzz')
+        with self.assertRaises(ValueError):
+            self.do('a','reply','много')
+        self.do('a','reply','1948')
+        self.do('b','buzz')
+        self.do('b','reply','1943')
+        self.assertEqual(self.points(),[-100,100,0])
+        self.begin('forAll',options=0,**number)
+        for t,v in zip('abc',('1945','1947','1947,5')):
+            self.do(t,'write',v)
+        self.assertEqual(self.points(),[100,100,-100])
+
+    def test_point_uses_aspect_ratio_and_hides_answers(self):
+        point = dict(mode='point',right='0.5,0.5,2',deviation=.1,media=['image'])
+        self.begin(options=0,**point)
+        self.do('a','buzz')
+        self.assertNotIn('target',party.view(self.room,'a'))
+        self.assertIn('target',party.view(self.room,'host'))
+        for bad in ('1.5,0','nan,0','0.5','',):
+            with self.assertRaises(ValueError):
+                self.do('a','reply',bad)
+        self.do('a','reply','0.58,0.5')
+        self.assertEqual(party.view(self.room,'b')['points'][0]['good'],False)
+        self.do('b','buzz')
+        self.do('b','reply','0.5,0.59')
+        self.assertEqual(self.points(),[-100,100,0])
+        self.assertEqual(party.view(self.room,'c')['target'],dict(x=.5,y=.5,aspect=2,radius=.1))
+        self.begin('forAll',options=0,**point)
+        self.do('a','write','0.5,0.5')
+        self.assertEqual(party.view(self.room,'b')['points'],[])
+
+    def test_point_has_minimum_deviation(self):
+        from backend import sigame
+        q = dict(mode='point',right='0.5,0.5',deviation=0)
+        self.assertTrue(sigame.correct(q,'0.51,0.51'))
+        self.assertFalse(sigame.correct(q,'0.53,0.5'))
+
+    def test_answer_media_is_hidden_until_reveal(self):
+        self.begin(options=0,media=['image','audio'],reveal=1,showtime=12,comment='Пояснение')
+        view = party.view(self.room,'host')
+        self.assertEqual((view['media'],view['comment']),(['image'],''))
+        self.g['timers'].update(reveal=2,managed=0,round=3600,special=25)
+        self.do('a','buzz')
+        self.do('host','yes')
+        view = party.view(self.room,'b')
+        self.assertEqual((view['media'],view['reveal'],view['comment']),(['image','audio'],1,'Пояснение'))
+        self.assertEqual(view['durationMs'],13200)
+
+    def test_html_game_reports_result(self):
+        self.begin(options=0)
+        self.do('a','buzz')
+        with self.assertRaises(ValueError):
+            self.do('a','auto','yes')
+        self.begin(options=0,media=['html'])
+        with self.assertRaises(ValueError):
+            self.do('a','auto','yes')
+        self.do('a','buzz')
+        with self.assertRaises(ValueError):
+            self.do('b','auto','no')
+        self.do('a','auto','yes')
+        self.assertEqual(self.points(),[100,0,0])
+        self.begin('forAll',options=0,media=['html'])
+        self.do('a','auto','yes')
+        self.do('b','auto','no')
+        self.do('c','write','Текст')
+        self.assertEqual(self.g['phase'],'review')
+        self.do('host','yes','2')
+        self.assertEqual(self.points(),[100,-100,100])
+
+    def test_bots_answer_every_mode(self):
+        from backend import sigame
+        for extra in (dict(mode='number',right='5',deviation=1),dict(mode='point',right='0.5,0.5,1.5',media=['image'])):
+            self.begin(options=0,**extra)
+            q = self.g['pack']['boards'][0][0]
+            self.assertTrue(sigame.correct(q,sigame.accept(q,sigame.bot_answer(self.g,1))))
+            sigame.accept(q,sigame.bot_answer(self.g,-1))
+
+    def test_pack_validation(self):
+        from backend.main import SIQuestion
+        good = dict(topic='Т',question='В',answer='A',price=1,right='A',options=[dict(label='A'),dict(label='B')])
+        SIQuestion(**good)
+        for bad in (dict(right='C'),dict(options=[dict(label='A')]),dict(options=[dict(label='A'),dict(label='A')]),
+                    dict(options=[dict(label='A',media=0),dict(label='B')])):
+            with self.assertRaises(ValueError):
+                SIQuestion(**(good|bad))
+        plain = dict(topic='Т',question='В',answer='A',price=1)
+        SIQuestion(**plain,mode='point',right='0.5,0.5,1.78',media=['image'])
+        for bad in (dict(mode='number',right='x'),dict(mode='point',right='0.5,0.5'),dict(mode='point',right='5,5',media=['image']),
+                    dict(mode='point',right='0.5,0.5',media=['image'],reveal=0),dict(mode='number',right='5',deviation=float('nan'))):
+            with self.assertRaises(ValueError):
+                SIQuestion(**(plain|bad))
+
+
 class PortraitTests(unittest.IsolatedAsyncioTestCase):
     async def test_account_portrait_survives_new_room_without_changing_site_avatar(self):
         from unittest.mock import AsyncMock, patch

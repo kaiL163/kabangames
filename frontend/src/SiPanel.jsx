@@ -91,7 +91,20 @@ function ScoreEditor({player,send,busy}){
   </form>
 }
 
-function People({g,images,busy,send,managePlayer}){
+function People({g,room,api,images,busy,send,managePlayer}){
+  const [saving,setSaving]=useState(false)
+  const [problem,setProblem]=useState('')
+  const slots=g.isOwner&&g.seatCount>0&&g.phase!=='finished'&&api
+  const free=g.seatCount-g.scores.length-Object.keys(g.reserved||{}).length
+  async function resize(action,p){
+    if(p&&!confirm('Исключить '+p.name+' и удалить место вместе с очками игрока?'))return
+    setSaving(true)
+    setProblem('')
+    try{
+      await api('si/slots',{code:room.code,token:room.token,capacity:g.seatCount,action,player_id:p?.publicId})
+      select(null)
+    }catch(e){setProblem(e.message)}finally{setSaving(false)}
+  }
   const [selected,select]=useState(null)
   const canEdit=g.isOwner||g.isPresenter
   const presenter={name:g.hostName,index:'host',owner:g.presenterOwner,publicId:g.presenterId}
@@ -99,6 +112,12 @@ function People({g,images,busy,send,managePlayer}){
   const canChange=g.phase!=='waiting'&&g.phase!=='finished'&&(!g.ending||g.phase==='remove')
   return <div className="si-log si-people">
     <h3>Участники</h3>
+     {slots&&<div className="si-manage">
+      <strong>Места игроков · {g.seatCount-free} / {g.seatCount}</strong>
+      <button disabled={busy||saving||g.seatCount>=15||g.ending} onClick={()=>resize('add')}>+ Добавить слот</button>
+      <button disabled={busy||saving||free<1||g.seatCount<=1} onClick={()=>resize('remove')}>− Удалить свободный слот</button>
+      {problem&&<small role="alert">{problem}</small>}
+    </div>}
     {g.pendingName&&<p>После вопроса ведёт {g.pendingName}
       {g.isOwner&&<button disabled={busy} onClick={()=>{
         if(g.phase==='result'||confirm('Завершить текущий вопрос и сменить ведущего? Уже начисленные очки сохранятся.'))send('presenter','now')
@@ -124,6 +143,7 @@ function People({g,images,busy,send,managePlayer}){
             }
           }}>{g.deferred?'Ведущий со следующего вопроса':'Назначить ведущим'}</button>}
           {kick&&<button disabled={busy} onClick={()=>managePlayer({id:p.publicId,name:p.name},'kick')}>Исключить</button>}
+           {slots&&kick&&!judge&&g.seatCount>1&&<button disabled={busy||saving} onClick={()=>resize('remove',p)}>Исключить и удалить слот</button>}
           {transfer&&<button disabled={busy} onClick={()=>managePlayer({id:p.publicId,name:p.name},'transfer')}>Передать хоста</button>}
         </div>}
       </section>
@@ -135,7 +155,7 @@ function People({g,images,busy,send,managePlayer}){
   </div>
 }
 
-export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,managePlayer,bindings,theme,setTheme}){
+export function Sidebar({g,room,api,portraits,me,send,busy,rules,tab,open,next,managePlayer,bindings,theme,setTheme}){
   const {profile,images,save,saving,error}=portraits
   const list=useRef(null)
   const [draft,setDraft]=useState('')
@@ -164,7 +184,7 @@ export function Sidebar({g,room,portraits,me,send,busy,rules,tab,open,next,manag
         <button aria-label="Отправить" disabled={busy||!draft.trim()}><PaperAirplaneIcon/></button>
       </form>}
     </>}
-    {tab==='players'&&<People {...{g,images,busy,send,managePlayer}}/>}
+    {tab==='players'&&<People {...{g,room,api,images,busy,send,managePlayer}}/>}
     <div className="si-log si-settings" hidden={tab!=='settings'}>
       <CameraStrip inline/><Friends room={room}/>
       <TimingSettings {...{g,bindings,send,busy,theme,setTheme}}/>

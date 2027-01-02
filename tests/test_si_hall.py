@@ -94,6 +94,43 @@ class HallTests(unittest.TestCase):
         self.assertTrue(self.post('state',**a)['is_host'])
         self.assertTrue(self.post('state',**self.host)['is_host'])
 
+    def test_slots_before_and_during_play(self):
+        a = self.player('A')
+        def change(action, capacity, **opts):
+            return self.post('si/slots',**self.host,action=action,capacity=capacity,**opts)['capacity']
+        self.assertEqual(self.client.post('/api/si/slots',json=dict(**a,action='add',capacity=2)).status_code,403)
+        self.assertEqual(change('remove',2),1)
+        self.assertEqual(change('add',1),2)
+        b = self.player('B')
+        self.post('party/start',**self.host,game_id='sigame')
+        g = self.room['party']
+        g['scores'][b['token']]['score']=350
+        self.assertEqual(change('add',2),3)
+        c = self.post('join',code=self.code,name='C',password='private')
+        self.assertEqual(len(self.post('state',**c)['party']['scores']),3)
+        target=self.room['players'][a['token']]['public_id']
+        self.assertEqual(change('remove',3,player_id=target),2)
+        rows=self.post('state',**b)['party']['scores']
+        self.assertEqual({p['name']:(p['position'],p['score']) for p in rows},{'B':(0,350),'C':(1,0)})
+        self.assertEqual(self.client.post('/api/si/slots',json=dict(**self.host,action='remove',capacity=2)).status_code,409)
+
+    def test_add_slot_mid_question(self):
+        a,b=self.player('A'),self.player('B')
+        self.post('party/start',**self.host,game_id='sigame')
+        g=self.room['party']
+        sigame.action(self.room,self.host['token'],'pick','0')
+        g['deadline']=time.time()-.1
+        sigame.update(self.room)
+        before=(g['phase'],sigame.cell_id(g),g['deadline'])
+        self.post('si/slots',**self.host,action='add',capacity=2)
+        c=self.post('join',code=self.code,name='C',password='private')
+        state=self.post('state',**c)['party']
+        self.assertEqual(state['reserved'],{'2':'C'})
+        self.assertNotIn(c['token'],g['eligible'])
+        self.assertEqual(before,(g['phase'],sigame.cell_id(g),g['deadline']))
+        sigame.advance(g,'board')
+        self.assertEqual(len(self.post('state',**c)['party']['scores']),3)
+
     def test_fixed_seats_across_disconnect_kick_join_and_start(self):
         a,b = self.player('A'),self.player('B')
         def seats():

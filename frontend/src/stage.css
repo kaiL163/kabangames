@@ -68,3 +68,27 @@ html[data-theme=dark] .winter-wire+.wrap[data-home=frost] :is(.hero,.strip)::bef
  .si [data-reaction=think] .si-boar{animation:kg-breathe 1.4s infinite}
  .si [data-reaction] .si-boar:after{animation:kg-enter .35s both}
 }
+
+.kg-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5em;padding:0;margin:.6em 0 0;list-style:none}
+.kg-options li{background:#1a493e;color:#fff5da;border-radius:12px;padding:.5em .7em;text-align:left;overflow-wrap:anywhere}
+.kg-options b{color:#ffcf77;margin-right:.4em}
+.kg-options [data-missed]{opacity:.35;text-decoration:line-through}
+.si-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:min(96%,1100px);margin:0 auto}
+.si-options button,.si .si-options button{display:flex;align-items:center;gap:.7em;min-height:48px;padding:.55em .8em;text-align:left;font-size:1.12em;font-weight:650;overflow-wrap:anywhere;white-space:normal;background:#f8f0db;color:#18392f;border:2px solid #18392f;border-radius:10px}
+.si-options b{flex:none;color:#a8521a}
+.si-options span{min-width:0}
+.si-options img{max-height:20dvh;max-width:80%;object-fit:contain}
+.si .si-stage .si-options button:disabled,.kg-local .si-options button:disabled{opacity:1}
+.si .si-stage .si-options button[data-missed],.kg-local .si-options button[data-missed]{opacity:.35;text-decoration:line-through}
+@media(max-width:560px){.si-options:not([data-media=true]){grid-template-columns:minmax(0,1fr)}}
+.si-point{position:relative;display:inline-block;width:fit-content;max-width:100%;line-height:0;margin:0 auto}
+.si-point img{display:block}
+.si-point[data-active]{cursor:crosshair;outline:3px solid #ffcf77;outline-offset:2px;touch-action:manipulation}
+.si-point i{position:absolute;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;box-sizing:border-box}
+.si-point .area{background:#3ccf7a55;border:2px solid #1f9d57}
+.si-point .dot{width:16px;height:16px;background:#ff9a2e;border:2px solid #fff;box-shadow:0 0 0 2px #0009}
+.si-point .dot.good{background:#25b364}.si-point .dot.bad{background:#dc3a2f}
+.si-point span{position:absolute;left:50%;bottom:130%;transform:translateX(-50%);font:700 13px/1.25 system-ui;color:#fff;background:#000b;padding:1px 6px;border-radius:6px;white-space:nowrap}
+.si-html{width:100%;height:min(52dvh,620px);border:0;border-radius:10px;background:#fff}
+.si .si-html:not([data-active]){pointer-events:none}
+.si-comment{white-space:pre-line}
